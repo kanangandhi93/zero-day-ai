@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ROLE_LABEL } from "@/lib/labels";
 import type { SavedAiExample, SuiteSummary } from "@/lib/types";
 import AuditTab from "./AuditTab";
@@ -16,8 +16,19 @@ const TABS = [
   { id: "audit", label: "Audit trail" },
 ] as const;
 
+/** Grows with every change, and never goes back, not even after a reset. */
+const ageOf = (s: AppState | null) => Number(s?.audit[0]?.id.replace("aud-", "") ?? -1);
+
 export default function Dashboard() {
-  const [state, setState] = useState<AppState | null>(null);
+  const [state, setShown] = useState<AppState | null>(null);
+  const newest = useRef<AppState | null>(null);
+  /** Answers can arrive out of order. An older one must never replace a newer one. */
+  const setState = useCallback((next: AppState) => {
+    if (ageOf(next) < ageOf(newest.current)) return false;
+    newest.current = next;
+    setShown(next);
+    return true;
+  }, []);
   const [suite, setSuite] = useState<SuiteSummary | null>(null);
   const [example, setExample] = useState<SavedAiExample | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("live");
@@ -47,17 +58,16 @@ export default function Dashboard() {
     } finally {
       setBusy(null);
     }
-  }, []);
+  }, [setState]);
 
   const peek = useCallback(async () => {
     try {
       const data = (await (await fetch("/api/state")).json()) as ServerReply;
-      if (data.state) setState(data.state);
-      return data.state ?? null;
+      return data.state && setState(data.state) ? data.state : null;
     } catch {
       return null; // the main request will report any problem
     }
-  }, []);
+  }, [setState]);
 
   useEffect(() => {
     void call("/api/state", null, "load");
