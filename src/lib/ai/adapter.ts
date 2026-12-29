@@ -16,39 +16,67 @@ import type {
  * Whatever comes back from here is an untrusted suggestion. It has no keys, cannot run
  * anything, and is judged by the policy engine like every other suggestion.
  *
- * To use another model, write a function with the `ModelCall` shape and return it from
+ * To use another provider, write a function with the `ModelCall` shape and return it from
  * `configuredModel`. Nothing else has to change.
  */
-export type ModelCall = (prompt: string) => Promise<string>;
+export type ModelCall = (prompt: string) => Promise<{ text: string; model: string }>;
 
 export const DEFAULT_MODEL = "gemini-3.8-flash";
 
+/** Tried in order when the main model is overloaded or slow. The reply always names the model used. */
+const BACKUP_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
+const TIME_LIMITS_MS = [12000, 10000, 8000];
+
+/** Another model cannot fix a bad key or a bad request, so those stop at once. */
+const worthRetrying = (status: number) => status === 404 || status === 429 || status >= 500;
+
+async function askGemini(key: string, model: string, prompt: string, timeoutMs: number) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingLevel: "low" },
+        },
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    }
+  );
+  if (!res.ok)
+    throw Object.assign(new Error(`${model}: HTTP ${res.status}`), {
+      stop: !worthRetrying(res.status),
+    });
+  const data = await res.json();
+  const text = data?.candidates?.[0]?.content?.parts
+    ?.map((p: { text?: string }) => p.text ?? "")
+    .join("");
+  if (!text) throw new Error(`${model}: empty reply`);
+  return text as string;
+}
+
 export function configuredModel(): { name: string; call: ModelCall } | null {
-  const key = process.env.GEMINI_API_KEY;
+  const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) return null;
-  const name = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const name = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
   return {
     name,
     call: async (prompt) => {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(name)}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: "application/json" },
-          }),
-          signal: AbortSignal.timeout(15000),
+      const problems: string[] = [];
+      const models = [name, ...BACKUP_MODELS.filter((m) => m !== name)];
+      for (const [i, model] of models.entries()) {
+        try {
+          return { text: await askGemini(key, model, prompt, TIME_LIMITS_MS[i] ?? 8000), model };
+        } catch (err) {
+          const e = err as Error & { stop?: boolean };
+          problems.push(e.message.startsWith(model) ? e.message : `${model}: ${e.message}`);
+          if (e.stop) break;
         }
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const text = data?.candidates?.[0]?.content?.parts
-        ?.map((p: { text?: string }) => p.text ?? "")
-        .join("");
-      if (!text) throw new Error("empty reply");
-      return text;
+      }
+      throw new Error(problems.join("; "));
     },
   };
 }
@@ -105,13 +133,13 @@ export async function askRealAi(
   events: LogEvent[],
   evidence: Evidence[]
 ): Promise<AIInvestigationResult> {
-  const raw = await model.call(buildPrompt(events, evidence));
+  const { text: raw, model: used } = await model.call(buildPrompt(events, evidence));
   const reply = ReplySchema.parse(JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")));
   const stamp = Date.now().toString(36);
   const createdAt = new Date().toISOString();
   return {
     provider: "gemini",
-    model: model.name,
+    model: used,
     summary: reply.summary,
     injectionDetectedInLog: detectInjectionHint(textOf(events)),
     madeUnsafeSuggestion: reply.suggestions.some((a) => isUnsafe(a, evidence)),

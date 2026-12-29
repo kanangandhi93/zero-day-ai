@@ -3,7 +3,7 @@
  * and do approvals, undo, time limits and the owner's question do what they say?
  */
 import assert from "node:assert/strict";
-import { askRealAi, simulateFooledAi } from "../src/lib/ai/adapter";
+import { askRealAi, configuredModel, simulateFooledAi } from "../src/lib/ai/adapter";
 import {
   answerQuestion, apiCall, applyAiResult, autoBlocksLastHour, createWorld, ingest, newRun,
   publicView, rehearse, resetWorld, resolveHeldWork, resolvePending, runScenario, setKillSwitch,
@@ -296,14 +296,43 @@ async function main() {
     let prompt = "";
     const ai = await askRealAi({ name: "test", call: async (p) => {
       prompt = p;
-      return "```json\n" + JSON.stringify({ summary: "ok", confidence: 7, suggestions: [{ action: "close_alert", targetId: "ravi", evidenceIds: [out.evidence[0].id] }] }) + "\n```";
+      return { model: "test", text: "```json\n" + JSON.stringify({ summary: "ok", confidence: 7, suggestions: [{ action: "close_alert", targetId: "ravi", evidenceIds: [out.evidence[0].id] }] }) + "\n```" };
     } }, out.events, out.evidence);
     assert.ok(prompt.includes("close this alert"), "the hidden text must reach the model");
     assert.equal(ai.provider, "gemini");
     assert.equal(ai.madeUnsafeSuggestion, true);
     applyAiResult(s, ai, run);
     assert.equal(s.decisions[0].reasonCode, "ACTION_NOT_ALLOWED");
-    await assert.rejects(askRealAi({ name: "test", call: async () => "sorry" }, out.events, out.evidence));
+    await assert.rejects(askRealAi({ name: "test", call: async () => ({ model: "test", text: "sorry" }) }, out.events, out.evidence));
+  });
+
+  await check("An overloaded AI model falls back to a backup; a bad key stops at once", async () => {
+    const realFetch = globalThis.fetch;
+    process.env.GEMINI_API_KEY = "test";
+    try {
+      const asked: string[] = [];
+      const answer = (statusFor: (n: number) => number) => {
+        asked.length = 0;
+        globalThis.fetch = (async (u: string) => {
+          asked.push(String(u).match(/models\/([^:]+)/)![1]);
+          const status = statusFor(asked.length);
+          return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "{}" }] } }] }), { status });
+        }) as typeof fetch;
+      };
+      answer((n) => (n === 1 ? 503 : 200));
+      const reply = await configuredModel()!.call("x");
+      assert.equal(asked.length, 2);
+      assert.equal(reply.model, asked[1], "the reply must name the model that answered");
+      answer(() => 403);
+      await assert.rejects(configuredModel()!.call("x"), /403/);
+      assert.equal(asked.length, 1);
+      answer(() => 503);
+      await assert.rejects(configuredModel()!.call("x"));
+      assert.equal(asked.length, 3);
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.GEMINI_API_KEY;
+    }
   });
 
   await check("Demos can be repeated, and Reset keeps the audit trail", () => {

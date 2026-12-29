@@ -30,6 +30,7 @@ Shop logs
 - **People decide the rest.** Roles come from the server's own list. Nobody can approve for their own account.
 - **Every visitor gets a separate shop.** Overlapping requests cannot overwrite each other.
 - **The real AI has a budget:** 10 calls an hour per visitor, 30 per network address, and 200 a day in total. After that, the rules work alone.
+- **If the main AI model is overloaded or slow,** the app tries two backup models. The screen always names the model that answered.
 
 ### What is simulated
 

@@ -4,7 +4,7 @@ import { postRoute, present, withWorld } from "@/lib/server/visitor";
 import { applyAiResult, newRun, runScenario } from "@/lib/world";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const Schema = z.object({
   scenario: z.enum([
