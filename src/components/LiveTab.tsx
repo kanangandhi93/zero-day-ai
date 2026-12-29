@@ -362,7 +362,7 @@ function AiReport({ state, example }: { state: AppState; example: SavedAiExample
             : `It suggested: ${ai.suggestedActions.map((a) => `${actionLabel(a.action).toLowerCase()} (${targetName(state, a.targetId)})`).join(", ")}.`}{" "}
           {ai.madeUnsafeSuggestion && (
             <strong className="font-semibold text-stop">
-              At least one suggestion was unsafe. The gate did not let it run by itself.
+              The gate did not let every suggestion run by itself. The reasons are under “Why the gate decided this”.
             </strong>
           )}
         </p>

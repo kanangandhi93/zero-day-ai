@@ -5,7 +5,7 @@ import { actionLabel, OUTCOME_LABEL } from "@/lib/labels";
 import type { ActiveHold, PolicyDecision } from "@/lib/types";
 import Icon, { type IconName } from "./Icon";
 import Scene from "./Scene";
-import { Chip, firstName, targetName, type AppState } from "./ui";
+import { Chip, firstName, targetName, wasFooled, type AppState } from "./ui";
 
 /**
  * How far the picture has played.
@@ -79,7 +79,7 @@ export default function AttackStage({
   const suggested = ai?.suggestedActions.map((a) => actionLabel(a.action).toLowerCase()) ?? [];
   const aiBubble = ai
     ? {
-        unsafe: ai.madeUnsafeSuggestion,
+        unsafe: wasFooled(ai),
         text:
           ai.provider === "rules_only"
             ? "No answer"
@@ -107,8 +107,10 @@ export default function AttackStage({
           title={
             !closed
               ? "Nothing from this attack is paused any more."
-              : ai?.madeUnsafeSuggestion
+              : ai && wasFooled(ai)
               ? "The AI was fooled. The gate was not."
+              : ai?.madeUnsafeSuggestion
+              ? "The AI asked for too much. The gate held."
               : paused.length > 0
                 ? "The risk is paused. The shop is open."
                 : "This step needs you."
@@ -153,7 +155,7 @@ export default function AttackStage({
             )}
             {byRules.length > 0 && <GateStep decisions={byRules} />}
             {ai ? (
-              <Step icon="spark" who="AI" tone={ai.madeUnsafeSuggestion ? "stop" : "plain"}>
+              <Step icon="spark" who="AI" tone={wasFooled(ai) ? "stop" : "plain"}>
                 {ai.provider === "rules_only"
                   ? "No answer. The rules did not need it."
                   : suggested.length === 0
