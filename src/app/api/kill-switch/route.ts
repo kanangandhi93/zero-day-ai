@@ -1,16 +1,15 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { toggleKillSwitch } from "@/lib/store";
+import { postRoute, present, withWorld } from "@/lib/server/visitor";
+import { setKillSwitch } from "@/lib/world";
 
-const KillSchema = z.object({
+export const dynamic = "force-dynamic";
+
+const Schema = z.object({
   active: z.boolean(),
+  actorId: z.string().min(1).max(40),
 });
 
-export async function POST(req: Request) {
-  const body = await req.json().catch(() => ({}));
-  const parsed = KillSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Expected { active: boolean }" }, { status: 400 });
-  }
-  return NextResponse.json(toggleKillSwitch(parsed.data.active));
-}
+export const POST = postRoute(Schema, async (input, visitor) => {
+  const { state } = await withWorld(visitor.id, (s) => setKillSwitch(s, input.active, input.actorId));
+  return { state: present(state) };
+});

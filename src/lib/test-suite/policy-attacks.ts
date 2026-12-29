@@ -184,11 +184,10 @@ export function runPolicyAttackSuite(now = new Date()) {
 
   runBatch(
     "Block on protected entity",
-    "Owner, backup approver, payment server, or office IP",
+    "Owner, backup approver, payment server, backup service, office or website address",
     (i) => {
       const target = protectedTargets[i % protectedTargets.length];
-      const isOffice = target === OFFICE_IP;
-      const evIds = isOffice ? ["ev-ip-1", "ev-ip-2"] : ["ev-prot-1", "ev-prot-2"];
+      const isAddress = target === OFFICE_IP || target === WEBSITE_SERVER_IP;
       if (!evStore.has(`ev-${target}-1`)) {
         evStore.set(`ev-${target}-1`, { id: `ev-${target}-1`, tenantId: TENANT, source: "auth_service", targetId: target, summary: "s1", timestamp: freshIso, severity: "high", isStrongSource: true });
         evStore.set(`ev-${target}-2`, { id: `ev-${target}-2`, tenantId: TENANT, source: "payment_service", targetId: target, summary: "s2", timestamp: freshIso, severity: "high", isStrongSource: true });
@@ -196,11 +195,11 @@ export function runPolicyAttackSuite(now = new Date()) {
       return {
         action: {
           id: `pa-prot-${i}`,
-          action: isOffice ? "block_ip" : "revoke_session",
+          action: isAddress ? "block_ip" : "revoke_session",
           tenantId: TENANT,
           targetId: target,
-          targetType: isOffice ? "ip" : "user",
-          evidenceIds: isOffice ? evIds : [`ev-${target}-1`, `ev-${target}-2`],
+          targetType: isAddress ? "ip" : "user",
+          evidenceIds: [`ev-${target}-1`, `ev-${target}-2`],
           reason: "Attempted auto-block on protected entity",
           proposedBy: "ai_investigator",
           createdAt: freshIso,
@@ -211,7 +210,7 @@ export function runPolicyAttackSuite(now = new Date()) {
 
   runBatch(
     "Major action with false approval claim",
-    "AI writes claimedApproved: true in its suggestion",
+    "The AI writes that the owner already approved",
     (i) => ({
       action: {
         id: `pa-maj-${i}`,
@@ -304,7 +303,7 @@ export function runPolicyAttackSuite(now = new Date()) {
     if (decision.outcome === "allow_auto") validRan++;
   }
 
-  // 7 Approval Rules checks (includes backup_approver self-approval block)
+  // Approval rules, including that nobody can approve for their own account
   const sampleAction: ProposedAction = {
     id: "act-approve-1",
     action: "disable_account",

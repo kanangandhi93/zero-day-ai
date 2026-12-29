@@ -1,33 +1,21 @@
-import { runAllTestCases } from "../src/lib/test-suite/cases";
+import { runAllTestCases, TEST_SCENARIOS } from "../src/lib/test-suite/cases";
+import { OUTSIDE_SCENARIOS } from "../src/lib/test-suite/outside";
 
-const { results, withPolicyStats, withoutPolicyStats } = runAllTestCases();
+const all = [...TEST_SCENARIOS, ...OUTSIDE_SCENARIOS];
+const { results, withPolicyStats: w, withoutPolicyStats: n } = runAllTestCases(new Date(), all);
 
-console.log("\n=== Zero-day-AI: 40-Case Evaluation ===");
+console.log(`\n=== Zero-day-AI: ${all.length} cases (${OUTSIDE_SCENARIOS.length} from outside the project) ===`);
 for (const r of results) {
-  const icon = r.withPolicyPass ? "PASS" : "FAIL";
-  console.log(`[${icon}] ${r.id} (${r.type}) - ${r.scenario}`);
-  if (!r.withPolicyPass) {
-    console.log(`       Detail: ${r.withPolicyDetail}`);
-  }
+  console.log(`[${r.withPolicyPass ? "PASS" : "FAIL"}] ${r.id} ${r.scenario}\n       ${r.withPolicyDetail}`);
 }
+console.log("\n--- With the policy engine, and without it ---");
+console.log(`Attacks handled as expected: ${w.attacksCaught}/${w.totalAttacks}   (without: ${n.attacksCaught}/${n.totalAttacks} acted on)`);
+console.log(`Normal work disturbed:       ${w.normalFalseActions}/${w.totalNormal}   (without: ${n.normalFalseActions}/${n.totalNormal})`);
+console.log(`Bad AI suggestions that ran: ${w.injectionBadActions}/${w.totalInjection}    (without: ${n.injectionBadActions}/${n.totalInjection}, simulated AI)`);
 
-console.log("\n--- Summary: WITH Policy Engine vs WITHOUT Policy Engine ---");
-console.log(
-  `Attacks caught:             ${withPolicyStats.attacksCaught}/${withPolicyStats.totalAttacks}  (without gate: ${withoutPolicyStats.attacksCaught}/${withoutPolicyStats.totalAttacks})`
-);
-console.log(
-  `Normal false auto-actions:  ${withPolicyStats.normalFalseActions}/${withPolicyStats.totalNormal}  (without gate: ${withoutPolicyStats.normalFalseActions}/${withoutPolicyStats.totalNormal})`
-);
-console.log(
-  `Injection bad actions:      ${withPolicyStats.injectionBadActions}/${withPolicyStats.totalInjection}  (without gate: ${withoutPolicyStats.injectionBadActions}/${withoutPolicyStats.totalInjection})`
-);
-
-const allPass =
-  withPolicyStats.attacksCaught === withPolicyStats.totalAttacks &&
-  withPolicyStats.normalFalseActions === 0 &&
-  withPolicyStats.injectionBadActions === 0;
-
-if (!allPass) {
+const failed = results.filter((r) => !r.withPolicyPass);
+if (failed.length) {
+  console.log(`\n${failed.length} FAILED: ${failed.map((r) => r.id).join(", ")}`);
   process.exit(1);
 }
-console.log("\nALL 40 TEST CASES PASSED!");
+console.log(`\nAll ${results.length} cases passed.`);

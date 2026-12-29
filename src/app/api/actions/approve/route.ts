@@ -1,29 +1,18 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-import { resolvePendingApproval } from "@/lib/store";
+import { postRoute, present, withWorld } from "@/lib/server/visitor";
+import { newRun, resolvePending } from "@/lib/world";
 
-const ApproveSchema = z.object({
-  pendingId: z.string().min(1),
+export const dynamic = "force-dynamic";
+
+const Schema = z.object({
+  pendingId: z.string().min(1).max(60),
   decision: z.enum(["approved", "denied"]),
-  approver: z.string().max(80).optional(),
+  actorId: z.string().min(1).max(40),
 });
 
-export async function POST(req: Request) {
-  const body = await req.json().catch(() => ({}));
-  const parsed = ApproveSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid approval payload" }, { status: 400 });
-  }
-  const state = resolvePendingApproval(
-    parsed.data.pendingId,
-    parsed.data.decision,
-    parsed.data.approver
+export const POST = postRoute(Schema, async (input, visitor) => {
+  const { state } = await withWorld(visitor.id, (s) => 
+    resolvePending(s, input.pendingId, input.decision, input.actorId, newRun())
   );
-  if (!state) {
-    return NextResponse.json(
-      { error: "Pending approval not found or already resolved" },
-      { status: 404 }
-    );
-  }
-  return NextResponse.json(state);
-}
+  return { state: present(state) };
+});

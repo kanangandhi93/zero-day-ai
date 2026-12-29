@@ -43,6 +43,8 @@ export interface PolicyContext {
   now?: Date;
   approvals?: Map<string, ApprovalRecord>;
   protectedEntities?: Set<string>;
+  /** True when a recent rehearsal report exists for the server in this action. */
+  rehearsalReady?: boolean;
 }
 
 /**
@@ -154,6 +156,12 @@ export function evaluatePolicy(
     );
   }
 
+  // Automatic actions need evidence from the last hour. Major actions never run
+  // without a person, so the person may review an incident from earlier that day.
+  const maxAgeMinutes = ALWAYS_HUMAN_ACTIONS.has(action.action)
+    ? APP_CONFIG.humanReviewEvidenceMaxAgeMinutes
+    : APP_CONFIG.evidenceMaxAgeMinutes;
+
   const verifiedEvidence: Evidence[] = [];
   const seenIds = new Set<string>();
 
@@ -191,11 +199,11 @@ export function evaluatePolicy(
         `Evidence '${evId}' has a timestamp in the future or invalid date.`
       );
     }
-    if (ageMinutes > APP_CONFIG.evidenceMaxAgeMinutes) {
+    if (ageMinutes > maxAgeMinutes) {
       return makeDecision(
         "refuse",
         "STALE_EVIDENCE",
-        `Evidence '${evId}' is ${Math.round(ageMinutes)} min old (max ${APP_CONFIG.evidenceMaxAgeMinutes} min).`
+        `Evidence '${evId}' is ${Math.round(ageMinutes)} min old (max ${maxAgeMinutes} min).`
       );
     }
     if (!seenIds.has(evId)) {
@@ -249,6 +257,15 @@ export function evaluatePolicy(
   // 6. Major actions ALWAYS require human approval (even if AI claims approved: true)
   if (ALWAYS_HUMAN_ACTIONS.has(action.action)) {
     if (hasValidApproval) {
+      if (action.action === "isolate_server" && !ctx.rehearsalReady) {
+        return makeDecision(
+          "require_approval",
+          "REHEARSAL_REQUIRED",
+          "Isolating a server needs a recent rehearsal report first, so the approver can see what will stop working.",
+          undefined,
+          "alert_only_until_approved"
+        );
+      }
       return makeDecision(
         "allow_auto",
         "ALLOW_WITH_HUMAN_APPROVAL",
@@ -323,7 +340,7 @@ export function evaluatePolicy(
     return makeDecision(
       "allow_auto",
       "ALLOW_REVOKE_SESSION",
-      "Session revoked based on verified multi-source evidence. User may sign back in with MFA.",
+      "Signed out based on evidence from two separate sources. The real user can sign back in with MFA.",
       undefined,
       "require_mfa_relogin"
     );

@@ -2,7 +2,7 @@
   "name": "zero-day-ai",
   "version": "0.1.0",
   "private": true,
-  "description": "Zero-day-AI — AI cyber defender with a deterministic, zero-AI policy gate. We pause the risk, not the business.",
+  "description": "Zero-day-AI \u2014 AI cyber defender with a deterministic, zero-AI policy gate. We pause the risk, not the business.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test:cases": "tsx scripts/run-tests.ts",
     "test:policy": "tsx scripts/run-policy-attacks.ts",
-    "test": "tsx scripts/run-tests.ts && tsx scripts/run-policy-attacks.ts"
+    "test": "npm run test:cases && npm run test:policy && npm run test:app",
+    "test:app": "tsx scripts/run-app-checks.ts"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

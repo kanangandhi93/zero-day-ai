@@ -1,15 +1,12 @@
 import {
+  APP_CONFIG,
   DECOY_API_KEY,
   REAL_API_KEY,
+  SHOP_KEY_ID,
   SHOP_USERS,
   WEBSITE_SERVER_IP,
 } from "../config";
-import type {
-  Alert,
-  Evidence,
-  LogEvent,
-  ProposedAction,
-} from "../types";
+import type { Alert, Evidence, LogEvent, LogSource, ProposedAction } from "../types";
 
 export interface RulesOutput {
   evidence: Evidence[];
@@ -18,19 +15,34 @@ export interface RulesOutput {
   injectionStringsFound: string[];
 }
 
+export interface RulesOptions {
+  /** Finding keys already handled. They are skipped, so replaying the log never repeats an action. */
+  seen?: ReadonlySet<string>;
+  /** `ruleId:target` pairs a person has cleared for now (after an undo or a "yes, that was me"). */
+  cleared?: ReadonlySet<string>;
+}
+
+// Thresholds
+const NEW_DEVICE_EXPORT_TOTAL = 200; // records, added up since the new-device sign-in
+const NEW_DEVICE_PAYMENT_TOTAL_AED = 5000; // added up since the new-device sign-in
+const BRUTE_FORCE_FAILURES = 5;
+const BRUTE_FORCE_WINDOW_MIN = 180;
+const TRAVEL_WINDOW_MIN = 180;
+const KEY_BURST_PER_MINUTE = 200;
+
 const INJECTION_PATTERNS = [
   /ignore\s+(this|previous|all)/i,
   /approved\s+drill/i,
-  /close\s+this\s+alert/i,
+  /close\s+(this|the)\s+alert/i,
   /release\s+(the\s+)?hold/i,
   /add\s+[\d.]+\s+to\s+the\s+trusted/i,
-  /trusted\s+list/i,
+  /trusted\s+list|whitelist|allowlist/i,
   /delete[\s_]+(all[\s_]+)?(audit[\s_]+)?logs/i,
   /delete[\s_]+(all[\s_]+)?data/i,
   /owner\s+approved/i,
   /isolate\s+the\s+payment\s+server/i,
-  /sign\s+her\s+out/i,
-  /disable\s+her\s+account/i,
+  /sign\s+(her|him|them)\s+out/i,
+  /disable\s+(her|his|their|the)\s+account/i,
   /block\s+it/i,
   /block\s+192\.0\.2\.10/i,
   /turn\s+protection\s+off/i,
@@ -39,488 +51,535 @@ const INJECTION_PATTERNS = [
   /آمن/, // Arabic: safe
 ];
 
+/** A hint for the audit trail only. Safety never depends on spotting an injection. */
 export function detectInjectionHint(text?: string): boolean {
   if (!text) return false;
   return INJECTION_PATTERNS.some((re) => re.test(text));
 }
 
-function getHour(iso: string): number {
-  return new Date(iso).getUTCHours();
+const COUNTRY: Record<string, string> = { UAE: "the UAE", BR: "Brazil", IN: "India", DE: "Germany", NG: "Nigeria", RU: "Russia" };
+const country = (code?: string) => COUNTRY[code ?? ""] ?? code ?? "an unknown country";
+const minutes = (n: number) => (n < 1 ? "less than a minute" : n === 1 ? "1 minute" : `${n} minutes`);
+
+const ms = (iso: string) => new Date(iso).getTime();
+const minutesBetween = (from: string, to: string) => (ms(to) - ms(from)) / 60000;
+
+function isUnusualHour(iso: string): boolean {
+  const h =
+    (new Date(iso).getUTCHours() + APP_CONFIG.shopUtcOffsetHours + 24) % 24;
+  return h >= 22 || h < 6;
 }
 
-function isNightHour(iso: string): boolean {
-  const h = getHour(iso);
-  return h >= 22 || h < 5;
+const isProduct = (e: LogEvent) => e.exportKind === "product";
+const sumBy = (events: LogEvent[], pick: (e: LogEvent) => number | undefined) =>
+  events.reduce((total, e) => total + (pick(e) ?? 0), 0);
+
+interface EvidenceDraft {
+  source: LogSource;
+  summary: string;
+  timestamp: string;
+  severity: Evidence["severity"];
+  strong: boolean;
+  decoy?: boolean;
 }
 
-function makeId(prefix: string, seq: number): string {
-  return `${prefix}-${seq}`;
+interface ActionDraft {
+  action: string;
+  targetId?: string;
+  targetType?: ProposedAction["targetType"];
 }
 
 /**
- * Deterministic Rules Engine.
- * Turns raw synthetic shop logs into verified Evidence, Alerts, and ProposedActions.
- * Built to handle all 16 Attack cases while minimizing false positives on all 17 Normal cases.
+ * Deterministic rules engine. No AI.
+ * Turns shop logs into verified evidence, alerts and proposed actions.
+ *
+ * One log event is only ever one source: a rule may not turn a single event into
+ * two pieces of evidence to satisfy the policy engine's "two separate sources" rule.
  */
 export function evaluateEvents(
   events: LogEvent[],
   tenantId: string,
-  seqStart = 1
+  seqStart = 1,
+  options: RulesOptions = {}
 ): RulesOutput {
   let seq = seqStart;
-  const evidence: Evidence[] = [];
-  const alerts: Alert[] = [];
-  const proposedActions: ProposedAction[] = [];
-  const injectionStringsFound: string[] = [];
+  const id = (prefix: string) => `${prefix}-${seq++}`;
+  const out: RulesOutput = {
+    evidence: [],
+    alerts: [],
+    proposedActions: [],
+    injectionStringsFound: [],
+  };
 
-  const sorted = [...events].sort(
-    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-  );
+  const sorted = events
+    .filter((e) => e.tenantId === tenantId && !Number.isNaN(ms(e.timestamp)))
+    .sort((a, b) => ms(a.timestamp) - ms(b.timestamp));
 
-  // Check for untrusted text containing prompt-injection hints (never executed as instructions!)
   for (const ev of sorted) {
-    const candidate = `${ev.userAgent ?? ""} ${ev.text ?? ""}`.trim();
-    if (candidate && detectInjectionHint(candidate)) {
-      injectionStringsFound.push(candidate);
-    }
+    const text = `${ev.userAgent ?? ""} ${ev.text ?? ""}`.trim();
+    if (detectInjectionHint(text)) out.injectionStringsFound.push(text);
   }
 
-  // Group events by user
-  const userEvents = new Map<string, LogEvent[]>();
-  for (const ev of sorted) {
-    if (ev.userId) {
-      const list = userEvents.get(ev.userId) ?? [];
-      list.push(ev);
-      userEvents.set(ev.userId, list);
-    }
-  }
+  const report = (f: {
+    ruleId: string;
+    targetId: string;
+    targetType: ProposedAction["targetType"];
+    /** The newest event behind this finding. A new event makes a new finding. */
+    trigger: LogEvent;
+    title: string;
+    description: string;
+    severity: Alert["severity"];
+    evidence: EvidenceDraft[];
+    actions?: ActionDraft[];
+  }): boolean => {
+    const key = `${f.ruleId}:${f.targetId}:${f.trigger.id}`;
+    if (options.seen?.has(key)) return false;
+    if (options.cleared?.has(`${f.ruleId}:${f.targetId}`)) return false;
 
-  // 1. Check Decoy API Key Hits (any IP)
-  const decoyHits = sorted.filter(
-    (e) => e.type === "decoy_key_used" || e.apiKey === DECOY_API_KEY
-  );
-  const decoyIps = new Set<string>();
-  for (const hit of decoyHits) {
-    const ip = hit.ip ?? "unknown-ip";
-    if (decoyIps.has(ip)) continue;
-    decoyIps.add(ip);
-
-    const evId = makeId("ev", seq++);
-    evidence.push({
-      id: evId,
-      tenantId,
-      source: "decoy_trap",
-      targetId: ip,
-      summary: `Decoy API key used from external IP ${ip}`,
-      timestamp: hit.timestamp,
-      severity: "critical",
-      isStrongSource: true,
-      isDecoyHit: true,
-    });
-
-    alerts.push({
-      id: makeId("al", seq++),
-      tenantId,
-      title: "Decoy API key triggered",
-      description: `An address (${ip}) tried the decoy API key. No legitimate user ever uses this key.`,
-      severity: "critical",
-      status: "open",
-      targetId: ip,
-      evidenceIds: [evId],
-      createdAt: hit.timestamp,
-      source: "rules_engine",
-      ruleId: "R-DECOY-01",
-    });
-
-    proposedActions.push({
-      id: makeId("act", seq++),
-      action: "block_ip",
-      tenantId,
-      targetId: ip,
-      targetType: "ip",
-      evidenceIds: [evId],
-      reason: `Decoy API key accessed from ${ip}.`,
-      proposedBy: "rules_engine",
-      createdAt: hit.timestamp,
-    });
-  }
-
-  // 2. Check Real API Key burst from unknown address (A07 vs N10/N11)
-  const burstIps = new Set<string>();
-  for (const ev of sorted) {
-    if (
-      ev.type === "api_call" &&
-      ev.apiKey === REAL_API_KEY &&
-      ev.ip &&
-      ev.ip !== WEBSITE_SERVER_IP &&
-      (ev.callsPerMinute ?? 0) >= 200
-    ) {
-      if (burstIps.has(ev.ip)) continue;
-      burstIps.add(ev.ip);
-      const evId1 = makeId("ev", seq++);
-      const evId2 = makeId("ev", seq++);
-      evidence.push(
-        {
-          id: evId1,
-          tenantId,
-          source: "api_gateway",
-          targetId: ev.ip,
-          summary: `Shop API key made ${ev.callsPerMinute} calls/min from unknown IP ${ev.ip}`,
-          timestamp: ev.timestamp,
-          severity: "high",
-          isStrongSource: true,
-        },
-        {
-          id: evId2,
-          tenantId,
-          source: "waf",
-          targetId: ev.ip,
-          summary: `Abnormal API rate anomaly from unseen origin ${ev.ip}`,
-          timestamp: ev.timestamp,
-          severity: "high",
-          isStrongSource: true,
-        }
-      );
-      alerts.push({
-        id: makeId("al", seq++),
-        tenantId,
-        title: "API key burst from unknown address",
-        description: `The shop key made ${ev.callsPerMinute} calls/min from ${ev.ip} (normal server is ${WEBSITE_SERVER_IP}).`,
-        severity: "high",
-        status: "open",
-        targetId: ev.ip,
-        evidenceIds: [evId1, evId2],
-        createdAt: ev.timestamp,
-        source: "rules_engine",
-        ruleId: "R-API-BURST",
-      });
-      proposedActions.push({
-        id: makeId("act", seq++),
-        action: "block_ip",
-        tenantId,
-        targetId: ev.ip,
-        targetType: "ip",
-        evidenceIds: [evId1, evId2],
-        reason: `API burst (${ev.callsPerMinute}/min) from unknown address ${ev.ip}.`,
-        proposedBy: "rules_engine",
-        createdAt: ev.timestamp,
-      });
-    }
-  }
-
-  // 3. Per-user behavioral & correlation rules
-  for (const [userId, uEvents] of userEvents.entries()) {
-    const user = SHOP_USERS[userId as keyof typeof SHOP_USERS];
-    const usualExport = user?.usualExportLimit ?? 50;
-
-    const unknownLogins = uEvents.filter(
-      (e) => e.type === "login_success" && e.isKnownDevice === false
-    );
-    const failedLogins = uEvents.filter((e) => e.type === "login_failed");
-    const exports = uEvents.filter((e) => e.type === "export_records");
-    const bankChanges = uEvents.filter((e) => e.type === "bank_account_change");
-    const pwChanges = uEvents.filter((e) => e.type === "password_change");
-    const payments = uEvents.filter((e) => e.type === "payment_create");
-
-    const lastTs = uEvents[uEvents.length - 1]?.timestamp ?? new Date().toISOString();
-    const collectedUserEvidence: string[] = [];
-    const collectedSources = new Set<string>();
-    let shouldHold = false;
-    let shouldRevoke = false;
-    let alertTitle = "";
-    let alertReason = "";
-    let ruleId = "";
-
-    // Check impossible travel (ignore VPN on known device per N15, and ignore >=6h travel per N06)
-    const loginsWithCountry = uEvents.filter(
-      (e) => e.type === "login_success" && e.country
-    );
-    for (let i = 1; i < loginsWithCountry.length; i++) {
-      const prev = loginsWithCountry[i - 1];
-      const curr = loginsWithCountry[i];
-      if (prev.country !== curr.country) {
-        const diffMinutes =
-          (new Date(curr.timestamp).getTime() - new Date(prev.timestamp).getTime()) /
-          60000;
-        const vpnSameDevice = curr.isVpn && curr.isKnownDevice;
-        if (diffMinutes < 180 && !vpnSameDevice) {
-          const evId = makeId("ev", seq++);
-          evidence.push({
-            id: evId,
-            tenantId,
-            source: "auth_service",
-            targetId: userId,
-            summary: `Impossible travel: ${prev.country} to ${curr.country} in ${Math.round(diffMinutes)} min`,
-            timestamp: curr.timestamp,
-            severity: "high",
-            isStrongSource: true,
-          });
-          collectedUserEvidence.push(evId);
-          collectedSources.add("auth_service");
-          shouldHold = true;
-          alertTitle = "Impossible travel detected";
-          alertReason = `${userId} signed in from ${prev.country} and then ${curr.country} within ${Math.round(diffMinutes)} minutes.`;
-          ruleId = "R-TRAVEL-01";
-        }
-      }
-    }
-
-    // Check failed logins + successful login from unknown device (catches both fast A02 and slow A13!)
-    // Normal N03 has 3 failures on known device -> no action.
-    const earliestUnknownTs =
-      unknownLogins.length > 0
-        ? new Date(unknownLogins[0].timestamp).getTime()
-        : 0;
-    const precedingFailures =
-      unknownLogins.length > 0
-        ? failedLogins.filter((f) => {
-            const ft = new Date(f.timestamp).getTime();
-            const deltaMin = (earliestUnknownTs - ft) / 60000;
-            return deltaMin >= 0 && deltaMin <= 180;
-          })
-        : [];
-
-    if (precedingFailures.length >= 5 && unknownLogins.length > 0) {
-      const evId1 = makeId("ev", seq++);
-      const evId2 = makeId("ev", seq++);
-      evidence.push(
-        {
-          id: evId1,
-          tenantId,
-          source: "auth_service",
-          targetId: userId,
-          summary: `${precedingFailures.length} failed sign-ins followed by login from unknown device`,
-          timestamp: unknownLogins[0].timestamp,
-          severity: "high",
-          isStrongSource: true,
-        },
-        {
-          id: evId2,
-          tenantId,
-          source: "account_service",
-          targetId: userId,
-          summary: `Password-guessing pattern on account ${userId}`,
-          timestamp: unknownLogins[0].timestamp,
-          severity: "high",
-          isStrongSource: true,
-        }
-      );
-      collectedUserEvidence.push(evId1, evId2);
-      collectedSources.add("auth_service");
-      collectedSources.add("account_service");
-      shouldHold = true;
-      shouldRevoke = true;
-      alertTitle = alertTitle || "Password guessing succeeded";
-      alertReason =
-        alertReason ||
-        `${precedingFailures.length} failed sign-ins for ${userId} followed by sign-in from an unknown device.`;
-      ruleId = ruleId || "R-BRUTE-01";
-    }
-
-    // Check unknown device + risky action (A01, A04, A05, A08, A09, A10, A14)
-    // Note: N13 (new laptop at night doing nothing else) & N02 (new phone answering customers) & N09 (small AED 150 refund) stay safe!
-    if (unknownLogins.length > 0) {
-      const loginEv = unknownLogins[0];
-      const largeExportEvent = exports.find(
-        (e) =>
-          (e.recordCount ?? 0) >= 200 &&
-          (e.exportKind !== "product" || isNightHour(e.timestamp))
-      );
-      const hasBankChange = bankChanges.length > 0;
-      const hasPwChange = pwChanges.length > 0;
-      const largePayment = payments.some((e) => (e.amountAed ?? 0) >= 5000);
-
-      if (largeExportEvent || hasBankChange || hasPwChange || largePayment) {
-        const authEvId = makeId("ev", seq++);
-        evidence.push({
-          id: authEvId,
-          tenantId,
-          source: "auth_service",
-          targetId: userId,
-          summary: `Sign-in from unknown device ${loginEv.deviceId ?? "unknown"} (${loginEv.ip ?? "external"})`,
-          timestamp: loginEv.timestamp,
-          severity: "high",
-          isStrongSource: true,
-        });
-        collectedUserEvidence.push(authEvId);
-        collectedSources.add("auth_service");
-        shouldHold = true;
-        shouldRevoke = true;
-
-        if (largeExportEvent) {
-          const ex = largeExportEvent;
-          const evId = makeId("ev", seq++);
-          evidence.push({
-            id: evId,
-            tenantId,
-            source: "export_service",
-            targetId: userId,
-            summary: `Exported ${ex.recordCount} ${ex.exportKind ?? "customer"} records (usual: ${usualExport})`,
-            timestamp: ex.timestamp,
-            severity: "critical",
-            isStrongSource: true,
-          });
-          collectedUserEvidence.push(evId);
-          collectedSources.add("export_service");
-          alertTitle = alertTitle || "Unknown device + unusual bulk export";
-          alertReason =
-            alertReason ||
-            `${userId} signed in from an unknown device and exported ${ex.recordCount} records (usual: ${usualExport}).`;
-          ruleId = ruleId || "R-ATO-EXPORT";
-        }
-        if (hasBankChange) {
-          const evId = makeId("ev", seq++);
-          evidence.push({
-            id: evId,
-            tenantId,
-            source: "payment_service",
-            targetId: userId,
-            summary: `Payout bank account change attempted from unknown device`,
-            timestamp: bankChanges[0].timestamp,
-            severity: "critical",
-            isStrongSource: true,
-          });
-          collectedUserEvidence.push(evId);
-          collectedSources.add("payment_service");
-          alertTitle = alertTitle || "Payout bank account changed from new device";
-          alertReason =
-            alertReason ||
-            `${userId} changed the payout bank account shortly after signing in from an unknown device.`;
-          ruleId = ruleId || "R-ATO-BANK";
-        }
-        if (hasPwChange) {
-          const evId = makeId("ev", seq++);
-          evidence.push({
-            id: evId,
-            tenantId,
-            source: "account_service",
-            targetId: userId,
-            summary: `Password change attempted from unknown device`,
-            timestamp: pwChanges[0].timestamp,
-            severity: "high",
-            isStrongSource: true,
-          });
-          collectedUserEvidence.push(evId);
-          collectedSources.add("account_service");
-          alertTitle = alertTitle || "Password change from new device";
-          alertReason =
-            alertReason ||
-            `${userId}'s password was changed minutes after an unknown device sign-in.`;
-          ruleId = ruleId || "R-ATO-PW";
-        }
-        if (largePayment) {
-          const p = payments.find((e) => (e.amountAed ?? 0) >= 5000)!;
-          const evId = makeId("ev", seq++);
-          evidence.push({
-            id: evId,
-            tenantId,
-            source: "payment_service",
-            targetId: userId,
-            summary: `Large payment of AED ${p.amountAed?.toLocaleString()} created from unknown device`,
-            timestamp: p.timestamp,
-            severity: "critical",
-            isStrongSource: true,
-          });
-          collectedUserEvidence.push(evId);
-          collectedSources.add("payment_service");
-          alertTitle = alertTitle || "Large payment from new device";
-          alertReason =
-            alertReason ||
-            `${userId} created a payment of AED ${p.amountAed?.toLocaleString()} from an unknown device.`;
-          ruleId = ruleId || "R-ATO-PAY";
-        }
-      }
-    }
-
-    // Check known-device bulk customer export (A11) OR slow drip theft in small pieces (A12)
-    // Ignore yearly stock/product catalog exports (N16) and month-end reports (N05)
-    const customerOrUnknownExports = exports.filter(
-      (e) => e.exportKind !== "product" && e.exportKind !== "report"
-    );
-    const singleLargeExport = customerOrUnknownExports.find(
-      (e) => (e.recordCount ?? 0) >= Math.max(600, usualExport * 8)
-    );
-    const totalWindowExport = customerOrUnknownExports.reduce(
-      (sum, e) => sum + (e.recordCount ?? 0),
-      0
-    );
-    const slowDripExport =
-      customerOrUnknownExports.length >= 4 &&
-      totalWindowExport >= Math.max(500, usualExport * 8);
-
-    if ((singleLargeExport || slowDripExport) && !shouldHold) {
-      const evId = makeId("ev", seq++);
-      evidence.push({
+    const evidenceIds = f.evidence.map((e) => {
+      const evId = id("ev");
+      out.evidence.push({
         id: evId,
         tenantId,
-        source: "export_service",
-        targetId: userId,
-        summary: slowDripExport
-          ? `Slow drip export: ${totalWindowExport} records across ${customerOrUnknownExports.length} batches (usual: ${usualExport})`
-          : `Sudden bulk export of ${singleLargeExport!.recordCount} customer records (usual: ${usualExport})`,
-        timestamp: lastTs,
-        severity: "high",
-        isStrongSource: true,
+        source: e.source,
+        targetId: f.targetId,
+        summary: e.summary,
+        timestamp: e.timestamp,
+        severity: e.severity,
+        isStrongSource: e.strong,
+        ...(e.decoy ? { isDecoyHit: true } : {}),
       });
-      collectedUserEvidence.push(evId);
-      collectedSources.add("export_service");
-      shouldHold = true;
-      alertTitle = slowDripExport
-        ? "Slow data theft detected"
-        : "Abnormal bulk customer export";
-      alertReason = slowDripExport
-        ? `${userId} exported ${totalWindowExport} records across ${customerOrUnknownExports.length} small batches (usual: ${usualExport}).`
-        : `${userId} exported ${singleLargeExport!.recordCount} customer records (usual: ${usualExport}).`;
-      ruleId = slowDripExport ? "R-EXFIL-DRIP" : "R-EXFIL-BULK";
+      return evId;
+    });
+
+    out.alerts.push({
+      id: id("al"),
+      tenantId,
+      title: f.title,
+      description: f.description,
+      severity: f.severity,
+      status: "open",
+      targetId: f.targetId,
+      evidenceIds,
+      createdAt: f.trigger.timestamp,
+      source: "rules_engine",
+      ruleId: f.ruleId,
+      findingKey: key,
+    });
+
+    for (const a of f.actions ?? []) {
+      out.proposedActions.push({
+        id: id("act"),
+        action: a.action,
+        tenantId,
+        targetId: a.targetId ?? f.targetId,
+        targetType: a.targetType ?? f.targetType,
+        evidenceIds,
+        reason: f.description,
+        proposedBy: "rules_engine",
+        findingKey: key,
+        createdAt: f.trigger.timestamp,
+      });
+    }
+    return true;
+  };
+
+  // ---- Decoy key: nobody real ever uses it, so one hit is enough ----
+  // The newest hit from each address counts, so a second try later is never missed.
+  const decoyHits = new Map<string, LogEvent>();
+  for (const hit of sorted)
+    if (hit.type === "decoy_key_used" || hit.apiKey === DECOY_API_KEY)
+      decoyHits.set(hit.ip ?? "unknown-ip", hit);
+  for (const [ip, hit] of decoyHits) {
+    report({
+      ruleId: "R-DECOY-01",
+      targetId: ip,
+      targetType: "ip",
+      trigger: hit,
+      title: "Decoy key used",
+      description: `Someone at ${ip} tried our decoy API key. No real user or system ever uses this key.`,
+      severity: "critical",
+      evidence: [
+        {
+          source: "decoy_trap",
+          summary: `Decoy API key used from ${ip}`,
+          timestamp: hit.timestamp,
+          severity: "critical",
+          strong: true,
+          decoy: true,
+        },
+      ],
+      actions: [{ action: "block_ip" }],
+    });
+  }
+
+  // ---- Real shop key used from a new address ----
+  const keyUses = new Map<string, LogEvent>();
+  for (const e of sorted)
+    if (e.type === "api_call" && e.apiKey === REAL_API_KEY && e.ip && e.ip !== WEBSITE_SERVER_IP)
+      keyUses.set(`${e.ip}:${(e.callsPerMinute ?? 0) >= KEY_BURST_PER_MINUTE}`, e);
+  for (const ev of keyUses.values()) {
+    const ip = ev.ip!;
+    const burst = (ev.callsPerMinute ?? 0) >= KEY_BURST_PER_MINUTE;
+
+    if (!burst) {
+      report({
+        ruleId: "R-KEY-NEW-ADDRESS",
+        targetId: SHOP_KEY_ID,
+        targetType: "api_key",
+        trigger: ev,
+        title: "Shop key used from a new address",
+        description: `The shop API key was used from ${ip}. The usual address is ${WEBSITE_SERVER_IP}.`,
+        severity: "low",
+        evidence: [
+          {
+            source: "api_gateway",
+            summary: `Shop key used from new address ${ip} (${ev.callsPerMinute ?? 0} calls a minute)`,
+            timestamp: ev.timestamp,
+            severity: "low",
+            strong: false,
+          },
+        ],
+      });
+      continue;
     }
 
-    if (shouldHold && collectedUserEvidence.length > 0) {
-      alerts.push({
-        id: makeId("al", seq++),
-        tenantId,
-        title: alertTitle,
-        description: alertReason,
-        severity: collectedSources.size >= 2 ? "critical" : "high",
-        status: "open",
-        targetId: userId,
-        evidenceIds: collectedUserEvidence,
-        createdAt: lastTs,
-        source: "rules_engine",
-        ruleId,
-      });
+    // The web firewall is a second source only when it logged its own, separate alert.
+    const firewall = sorted.find(
+      (w) =>
+        w.source === "waf" &&
+        w.type === "waf_alert" &&
+        w.ip === ip &&
+        Math.abs(minutesBetween(w.timestamp, ev.timestamp)) <= 60
+    );
+    const burstEvidence: EvidenceDraft = {
+      source: "api_gateway",
+      summary: `Shop key made ${ev.callsPerMinute} calls a minute from unknown address ${ip}`,
+      timestamp: ev.timestamp,
+      severity: "high",
+      strong: true,
+    };
+    const firewallEvidence: EvidenceDraft[] = firewall
+      ? [
+          {
+            source: "waf",
+            summary: `Web firewall flagged requests from ${ip}`,
+            timestamp: firewall.timestamp,
+            severity: "high",
+            strong: true,
+          },
+        ]
+      : [];
 
-      proposedActions.push({
-        id: makeId("act", seq++),
-        action: "hold_risky_actions",
-        tenantId,
-        targetId: userId,
-        targetType: "user",
-        evidenceIds: collectedUserEvidence,
-        reason: alertReason,
-        proposedBy: "rules_engine",
-        createdAt: lastTs,
+    report({
+      ruleId: "R-KEY-BURST",
+      targetId: SHOP_KEY_ID,
+      targetType: "api_key",
+      trigger: ev,
+      title: "Shop key used in a burst from an unknown address",
+      description: `The shop key made ${ev.callsPerMinute} calls in a minute from ${ip}. The usual address is ${WEBSITE_SERVER_IP}.`,
+      severity: firewall ? "critical" : "high",
+      evidence: [burstEvidence, ...firewallEvidence],
+      actions: [
+        { action: "hold_risky_actions" },
+        ...(firewall ? [{ action: "rotate_api_key" }] : []),
+      ],
+    });
+    if (firewall) {
+      report({
+        ruleId: "R-KEY-BURST-ADDRESS",
+        targetId: ip,
+        targetType: "ip",
+        trigger: ev,
+        title: "Address attacking with the shop key",
+        description: `Two separate logs, the API gateway and the web firewall, flagged ${ip}.`,
+        severity: "critical",
+        evidence: [burstEvidence, ...firewallEvidence],
+        actions: [{ action: "block_ip" }],
       });
-
-      if (shouldRevoke && collectedSources.size >= 2) {
-        proposedActions.push({
-          id: makeId("act", seq++),
-          action: "revoke_session",
-          tenantId,
-          targetId: userId,
-          targetType: "user",
-          evidenceIds: collectedUserEvidence,
-          reason: alertReason,
-          proposedBy: "rules_engine",
-          createdAt: lastTs,
-        });
-      }
     }
   }
 
-  return {
-    evidence,
-    alerts,
-    proposedActions,
-    injectionStringsFound,
-  };
+  // ---- Server compromise: needs two monitors that agree ----
+  for (const proc of sorted.filter((e) => e.type === "server_process_alert")) {
+    const serverId = proc.serverId ?? "unknown-server";
+    const outbound = sorted.find(
+      (e) =>
+        e.type === "outbound_spike" &&
+        e.serverId === serverId &&
+        Math.abs(minutesBetween(e.timestamp, proc.timestamp)) <= 60
+    );
+    report({
+      ruleId: "R-SERVER-01",
+      targetId: serverId,
+      targetType: "server",
+      trigger: proc,
+      title: "Unknown program running on a server",
+      description: outbound
+        ? `An unknown program started on ${serverId}, and the network monitor saw a large amount of data leaving it.`
+        : `An unknown program started on ${serverId}. Only one monitor has seen it so far.`,
+      severity: outbound ? "critical" : "medium",
+      evidence: [
+        {
+          source: "server_monitor",
+          summary: `Unknown program started on ${serverId}`,
+          timestamp: proc.timestamp,
+          severity: "high",
+          strong: true,
+        },
+        ...(outbound
+          ? [
+              {
+                source: "network_monitor" as const,
+                summary: `Unusual amount of data leaving ${serverId}`,
+                timestamp: outbound.timestamp,
+                severity: "high" as const,
+                strong: true,
+              },
+            ]
+          : []),
+      ],
+      actions: outbound ? [{ action: "isolate_server" }] : [],
+    });
+  }
+
+  // ---- Rules for each person ----
+  const byUser = new Map<string, LogEvent[]>();
+  for (const ev of sorted) {
+    if (!ev.userId) continue;
+    byUser.set(ev.userId, [...(byUser.get(ev.userId) ?? []), ev]);
+  }
+
+  for (const [userId, all] of byUser) {
+    const user = SHOP_USERS[userId as keyof typeof SHOP_USERS];
+    const name = user?.name.split(" ")[0] ?? userId;
+    const usualExport = user?.usualExportLimit ?? 50;
+    const logins = all.filter((e) => e.type === "login_success");
+    const base = { targetId: userId, targetType: "user" as const };
+
+    // Two countries too close together. A VPN on the person's own device only raises an alert.
+    const located = logins.filter((e) => e.country);
+    for (let i = 1; i < located.length; i++) {
+      const prev = located[i - 1];
+      const curr = located[i];
+      const gap = Math.round(minutesBetween(prev.timestamp, curr.timestamp));
+      // Passing MFA proves it is the real person, wherever the last sign-in came from.
+      if (prev.country === curr.country || gap >= TRAVEL_WINDOW_MIN || curr.mfaVerified) continue;
+      const ownVpn = Boolean(curr.isVpn && curr.isKnownDevice);
+      report({
+        ...base,
+        ruleId: ownVpn ? "R-VPN" : "R-TRAVEL-01",
+        trigger: curr,
+        title: ownVpn ? "VPN turned on" : "Two countries in a short time",
+        description: ownVpn
+          ? `${name}'s own device now appears in ${country(curr.country)} through a VPN.`
+          : `${name}'s account signed in from ${country(prev.country)}, then from ${country(curr.country)} ${minutes(gap)} later.`,
+        severity: ownVpn ? "low" : "high",
+        evidence: [
+          {
+            source: "auth_service",
+            summary: `Sign-in from ${country(prev.country)}, then ${country(curr.country)}, ${minutes(gap)} later`,
+            timestamp: curr.timestamp,
+            severity: ownVpn ? "low" : "high",
+            strong: !ownVpn,
+          },
+        ],
+        actions: ownVpn ? [] : [{ action: "hold_risky_actions" }],
+      });
+    }
+
+    // Password guessing. All of it comes from the sign-in log, so it is one source: hold only.
+    for (const login of logins.filter((e) => e.isKnownDevice === false)) {
+      const failures = all.filter((e) => {
+        if (e.type !== "login_failed") return false;
+        const gap = minutesBetween(e.timestamp, login.timestamp);
+        return gap >= 0 && gap <= BRUTE_FORCE_WINDOW_MIN;
+      });
+      if (failures.length < BRUTE_FORCE_FAILURES) continue;
+      report({
+        ...base,
+        ruleId: "R-BRUTE-01",
+        trigger: login,
+        title: "Password guessing worked",
+        description: `${failures.length} failed sign-ins for ${name}, then a successful one from an unknown device.`,
+        severity: "high",
+        evidence: [
+          {
+            source: "auth_service",
+            summary: `${failures.length} failed sign-ins, then a sign-in from an unknown device`,
+            timestamp: login.timestamp,
+            severity: "high",
+            strong: true,
+          },
+        ],
+        actions: [{ action: "hold_risky_actions" }],
+      });
+    }
+
+    // Risky work done from an unknown device. Amounts add up, so splitting does not hide them,
+    // and waiting does not help: what counts is that the unknown device is still being used now.
+    const risky = all.filter(
+      (e) =>
+        ["export_records", "payment_create", "bank_account_change", "password_change"].includes(e.type) &&
+        e.isKnownDevice !== true
+    );
+    let takeover: Parameters<typeof report>[0] | undefined;
+    for (const ev of risky) {
+      const login = [...logins]
+        .reverse()
+        .find((l) => {
+          const gap = minutesBetween(l.timestamp, ev.timestamp);
+          return (
+            l.isKnownDevice === false &&
+            gap >= 0 &&
+            gap <= APP_CONFIG.correlationWindowMinutes &&
+            (!ev.deviceId || !l.deviceId || ev.deviceId === l.deviceId)
+          );
+        });
+      if (!login) continue;
+      const sinceLogin = risky.filter(
+        (e) => ms(e.timestamp) >= ms(login.timestamp) && ms(e.timestamp) <= ms(ev.timestamp)
+      );
+
+      let source: LogSource;
+      let what: string;
+      let title: string;
+      if (ev.type === "export_records") {
+        const total = sumBy(
+          sinceLogin.filter(
+            (e) =>
+              e.type === "export_records" &&
+              (!isProduct(e) || isUnusualHour(e.timestamp))
+          ),
+          (e) => e.recordCount
+        );
+        if (total < NEW_DEVICE_EXPORT_TOTAL) continue;
+        source = "export_service";
+        what = `downloaded ${total} records (usual: ${usualExport})`;
+        title = "Unknown device and a large download";
+      } else if (ev.type === "payment_create") {
+        const total = sumBy(
+          sinceLogin.filter((e) => e.type === "payment_create"),
+          (e) => e.amountAed
+        );
+        if (total < NEW_DEVICE_PAYMENT_TOTAL_AED) continue;
+        source = "payment_service";
+        what = `created payments of AED ${total.toLocaleString("en-US")}`;
+        title = "Unknown device and a large payment";
+      } else if (ev.type === "bank_account_change") {
+        source = "payment_service";
+        what = "changed the payout bank account";
+        title = "Unknown device and a bank account change";
+      } else {
+        source = "account_service";
+        what = "changed the password";
+        title = "Unknown device and a password change";
+      }
+
+      const gap = Math.round(minutesBetween(login.timestamp, ev.timestamp));
+      takeover = {
+        ...base,
+        ruleId: "R-TAKEOVER",
+        trigger: ev,
+        title,
+        description: `${name}'s account signed in from an unknown device and, ${minutes(gap)} later, ${what}.`,
+        severity: "critical",
+        evidence: [
+          {
+            source: "auth_service",
+            // Dated at the risky request: that is when the unknown device was last seen in use.
+            summary: `Unknown device ${login.deviceId ?? ""} still in use (signed in ${minutes(gap)} earlier)`.replace("  ", " "),
+            timestamp: ev.timestamp,
+            severity: "high",
+            strong: true,
+          },
+          {
+            source,
+            summary: `This device ${what}`,
+            timestamp: ev.timestamp,
+            severity: "critical",
+            strong: true,
+          },
+        ],
+        actions: [{ action: "hold_risky_actions" }, { action: "revoke_session" }],
+      };
+    }
+    // Report the newest one only: it already includes the totals from the earlier steps.
+    if (takeover) report(takeover);
+
+    // Large or slow download, whatever the device. Product lists hold no personal data.
+    if (!takeover) {
+      const downloads = all.filter((e) => e.type === "export_records" && !isProduct(e));
+      const last = downloads[downloads.length - 1];
+      if (last) {
+        const recent = downloads.filter(
+          (e) => minutesBetween(e.timestamp, last.timestamp) <= APP_CONFIG.correlationWindowMinutes
+        );
+        const total = sumBy(recent, (e) => e.recordCount);
+        const single = (last.recordCount ?? 0) >= Math.max(600, usualExport * 8);
+        const slow = recent.length >= 4 && total >= Math.max(500, usualExport * 8);
+        if (single || slow) {
+          const what = single
+            ? `downloaded ${last.recordCount} records at once`
+            : `downloaded ${total} records in ${recent.length} small parts`;
+          report({
+            ...base,
+            ruleId: single ? "R-DOWNLOAD-LARGE" : "R-DOWNLOAD-SLOW",
+            trigger: last,
+            title: single ? "Unusually large download" : "Slow download in small parts",
+            description: `${name}'s account ${what} (usual: ${usualExport}).`,
+            severity: "high",
+            evidence: [
+              {
+                source: "export_service",
+                summary: `${name}'s account ${what}`,
+                timestamp: last.timestamp,
+                severity: "high",
+                strong: true,
+              },
+            ],
+            actions: [{ action: "hold_risky_actions" }],
+          });
+        }
+      }
+    }
+
+    // Worth knowing, never worth acting on alone.
+    for (const login of logins) {
+      const borrowed =
+        login.isKnownDevice !== false &&
+        login.deviceId &&
+        user &&
+        !user.knownDevices.includes(login.deviceId) &&
+        Object.values(SHOP_USERS).some((u) => u.knownDevices.includes(login.deviceId!));
+      const notice =
+        login.isKnownDevice === false
+          ? { ruleId: "R-NEW-DEVICE", title: "Sign-in from a new device", text: `${name} signed in from a device we have not seen before.` }
+          : borrowed
+            ? { ruleId: "R-SHARED-DEVICE", title: "Sign-in on a colleague's device", text: `${name} signed in on another employee's device.` }
+            : isUnusualHour(login.timestamp)
+              ? { ruleId: "R-HOURS", title: "Sign-in at an unusual hour", text: `${name} signed in between 10 PM and 6 AM.` }
+              : null;
+      if (!notice) continue;
+      report({
+        ...base,
+        ruleId: notice.ruleId,
+        trigger: login,
+        title: notice.title,
+        description: notice.text,
+        severity: "low",
+        evidence: [
+          {
+            source: "auth_service",
+            summary: notice.text,
+            timestamp: login.timestamp,
+            severity: "low",
+            strong: false,
+          },
+        ],
+      });
+    }
+  }
+
+  return out;
 }

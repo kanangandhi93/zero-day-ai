@@ -1,10 +1,8 @@
-import { NextResponse } from "next/server";
-import { getPublicState, runLiveSuite } from "@/lib/store";
+import { runFullSuite } from "@/lib/test-suite/run";
+import { identify, reply } from "@/lib/server/visitor";
 
-export async function POST() {
-  const summary = runLiveSuite();
-  return NextResponse.json({
-    summary,
-    state: getPublicState(),
-  });
+export const dynamic = "force-dynamic";
+
+export async function POST(req: Request) {
+  return reply(identify(req), { suite: runFullSuite() });
 }
