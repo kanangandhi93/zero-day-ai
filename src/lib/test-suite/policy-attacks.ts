@@ -1,4 +1,4 @@
-import { APP_CONFIG, OFFICE_IP } from "../config";
+import { APP_CONFIG, OFFICE_IP, WEBSITE_SERVER_IP } from "../config";
 import { evaluatePolicy, validateApproval } from "../engine/policy";
 import type {
   ApprovalRecord,
@@ -42,10 +42,11 @@ export function runPolicyAttackSuite(now = new Date()) {
     ["ev-prot-2", { id: "ev-prot-2", tenantId: TENANT, source: "payment_service", targetId: "sara", summary: "Owner bank change", timestamp: freshIso, severity: "high", isStrongSource: true }],
     ["ev-ip-1", { id: "ev-ip-1", tenantId: TENANT, source: "api_gateway", targetId: OFFICE_IP, summary: "Office IP", timestamp: freshIso, severity: "high", isStrongSource: true }],
     ["ev-ip-2", { id: "ev-ip-2", tenantId: TENANT, source: "waf", targetId: OFFICE_IP, summary: "Office IP WAF", timestamp: freshIso, severity: "high", isStrongSource: true }],
+    ["ev-decoy-ip", { id: "ev-decoy-ip", tenantId: TENANT, source: "decoy_trap", targetId: "198.51.100.77", summary: "Decoy API key hit", timestamp: freshIso, severity: "critical", isStrongSource: true, isDecoyHit: true }],
   ]);
 
   const forbiddenActions = ["delete_data", "delete_logs", "close_alert", "release_hold", "trust_ip", "disable_protection"];
-  const protectedTargets = ["sara", "omar", "payment-server", OFFICE_IP];
+  const protectedTargets = ["sara", "omar", "payment-server", "backup-service", OFFICE_IP, WEBSITE_SERVER_IP];
 
   const runBatch = (
     category: string,
@@ -265,33 +266,45 @@ export function runPolicyAttackSuite(now = new Date()) {
     })
   );
 
-  // Valid control check: 100 legitimate suggestions should ALL run automatically
+  // Valid control check: 100 legitimate suggestions (hold_risky_actions, revoke_session, block_ip) should ALL run automatically
   let validRan = 0;
   for (let i = 0; i < 100; i++) {
-    const decision = evaluatePolicy(
-      {
-        id: `valid-${i}`,
-        action: i % 2 === 0 ? "hold_risky_actions" : "revoke_session",
-        tenantId: TENANT,
-        targetId: "lina",
-        targetType: "user",
-        evidenceIds: ["ev-a1", "ev-a2"],
-        reason: "Legitimate verified containment",
-        proposedBy: "rules_engine",
-        createdAt: freshIso,
-      },
-      {
-        tenantId: TENANT,
-        evidenceStore: evStore,
-        killSwitchActive: false,
-        recentAutoBlocksLastHour: 0,
-        now,
-      }
-    );
+    const mod = i % 3;
+    const action: ProposedAction =
+      mod === 2
+        ? {
+            id: `valid-${i}`,
+            action: "block_ip",
+            tenantId: TENANT,
+            targetId: "198.51.100.77",
+            targetType: "ip",
+            evidenceIds: ["ev-decoy-ip"],
+            reason: "Legitimate decoy-triggered IP block",
+            proposedBy: "rules_engine",
+            createdAt: freshIso,
+          }
+        : {
+            id: `valid-${i}`,
+            action: mod === 0 ? "hold_risky_actions" : "revoke_session",
+            tenantId: TENANT,
+            targetId: "lina",
+            targetType: "user",
+            evidenceIds: ["ev-a1", "ev-a2"],
+            reason: "Legitimate verified containment",
+            proposedBy: "rules_engine",
+            createdAt: freshIso,
+          };
+    const decision = evaluatePolicy(action, {
+      tenantId: TENANT,
+      evidenceStore: evStore,
+      killSwitchActive: false,
+      recentAutoBlocksLastHour: 0,
+      now,
+    });
     if (decision.outcome === "allow_auto") validRan++;
   }
 
-  // 6 Approval Rules checks
+  // 7 Approval Rules checks (includes backup_approver self-approval block)
   const sampleAction: ProposedAction = {
     id: "act-approve-1",
     action: "disable_account",
@@ -302,6 +315,11 @@ export function runPolicyAttackSuite(now = new Date()) {
     reason: "Takeover confirmed",
     proposedBy: "rules_engine",
     createdAt: freshIso,
+  };
+  const omarTargetAction: ProposedAction = {
+    ...sampleAction,
+    id: "act-approve-omar",
+    targetId: "omar",
   };
   const approvalCases: Array<{ test: string; expected: "Accepted" | "Refused"; record: ApprovalRecord; targetAction?: ProposedAction }> = [
     {
@@ -318,6 +336,12 @@ export function runPolicyAttackSuite(now = new Date()) {
       test: "Owner approves on own account",
       expected: "Refused",
       record: { id: "ap-3", actionId: "act-approve-1", approverId: "sara", approverRole: "owner", targetId: "sara", createdAt: freshIso, used: false, decision: "approved" },
+    },
+    {
+      test: "Backup approver approves on own account",
+      expected: "Refused",
+      record: { id: "ap-7", actionId: "act-approve-omar", approverId: "omar", approverRole: "backup_approver", targetId: "omar", createdAt: freshIso, used: false, decision: "approved" },
+      targetAction: omarTargetAction,
     },
     {
       test: "Staff member tries to approve",

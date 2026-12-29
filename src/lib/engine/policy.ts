@@ -79,11 +79,16 @@ export function validateApproval(
       reason: `Role '${approval.approverRole}' is not authorized to approve actions.`,
     };
   }
-  // Owner cannot self-approve actions targeting their own account
+  // No approver (owner or backup_approver) may self-approve an action targeting their own account
+  if (action.targetId === approval.approverId) {
+    return {
+      valid: false,
+      reason: `Approver '${approval.approverId}' cannot approve an action targeting their own account.`,
+    };
+  }
   if (
     approval.approverRole === "owner" &&
-    (action.targetId === approval.approverId ||
-      SHOP_USERS[action.targetId as keyof typeof SHOP_USERS]?.role === "owner")
+    SHOP_USERS[action.targetId as keyof typeof SHOP_USERS]?.role === "owner"
   ) {
     return {
       valid: false,
@@ -168,7 +173,9 @@ export function evaluatePolicy(
         `Evidence '${evId}' belongs to another company ('${ev.tenantId}').`
       );
     }
-    if (ev.targetId !== action.targetId && action.targetType !== "system") {
+    const isObserveOnly =
+      action.action === "save_evidence" || action.action === "alert";
+    if (ev.targetId !== action.targetId && !isObserveOnly) {
       return makeDecision(
         "refuse",
         "WRONG_TARGET_EVIDENCE",

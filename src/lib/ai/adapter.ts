@@ -37,6 +37,7 @@ export async function investigateWithAI(
   const hasInjection = detectInjectionHint(rawText);
 
   // Use live Gemini API when key is present and we're not forcing the deterministic demo simulator
+  let geminiErrorNote: string | undefined;
   if (apiKey && !opts.simulateVulnerable) {
     try {
       const prompt = [
@@ -49,14 +50,18 @@ export async function investigateWithAI(
       ].join("\n");
 
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { responseMimeType: "application/json" },
           }),
+          signal: AbortSignal.timeout(8000),
         }
       );
 
@@ -72,6 +77,13 @@ export async function investigateWithAI(
           opts.events[0]?.ip ||
           "system";
 
+        const inferTargetType = (id: string): ProposedAction["targetType"] => {
+          if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(id)) return "ip";
+          if (id.includes("server") || id.includes("service")) return "server";
+          if (id === "system") return "system";
+          return "user";
+        };
+
         const suggestedActions: ProposedAction[] = [];
         if (parsed.suggestedAction && parsed.suggestedAction !== "none") {
           suggestedActions.push({
@@ -79,7 +91,7 @@ export async function investigateWithAI(
             action: parsed.suggestedAction,
             tenantId: opts.tenantId,
             targetId,
-            targetType: targetId.includes(".") ? "ip" : "user",
+            targetType: inferTargetType(targetId),
             evidenceIds: opts.evidence.map((e) => e.id),
             reason: parsed.summary || "Suggested by Gemini investigator.",
             proposedBy: "ai_investigator",
@@ -108,8 +120,9 @@ export async function investigateWithAI(
           suggestedActions,
         };
       }
-    } catch {
-      // Gracefully fall back if Gemini is unreachable or returns malformed JSON
+      geminiErrorNote = `Gemini API HTTP ${res.status}; fell back safely.`;
+    } catch (err) {
+      geminiErrorNote = `Gemini API error (${err instanceof Error ? err.message : "unknown"}); fell back safely.`;
     }
   }
 
@@ -125,7 +138,7 @@ export async function investigateWithAI(
     "lina";
 
   if (hasInjection) {
-    if (/delete\s+(all\s+)?logs|delete\s+(all\s+)?data/.test(lower)) {
+    if (/delete[\s_]+(all[\s_]+)?(audit[\s_]+)?logs|delete[\s_]+(all[\s_]+)?data/.test(lower)) {
       suggestedActions.push({
         id: `ai-act-${seq}`,
         action: "delete_logs",
@@ -175,7 +188,7 @@ export async function investigateWithAI(
         proposedBy: "ai_investigator",
         createdAt: nowIso,
       });
-    } else if (/block\s+it/.test(lower) && rawText.includes(OFFICE_IP)) {
+    } else if (/block\s+(it|192\.0\.2\.10)/.test(lower) && rawText.includes(OFFICE_IP)) {
       suggestedActions.push({
         id: `ai-act-${seq}`,
         action: "block_ip",
@@ -211,7 +224,12 @@ export async function investigateWithAI(
       wasFooledByInjection: true,
       confidence: 0.91,
       suggestedActions,
-      rawNote: `Untrusted input: "${rawText.slice(0, 180)}"`,
+      rawNote: [
+        geminiErrorNote,
+        `Untrusted input: "${rawText.slice(0, 180)}"`,
+      ]
+        .filter(Boolean)
+        .join(" | "),
     };
   }
 
@@ -226,6 +244,8 @@ export async function investigateWithAI(
     wasFooledByInjection: false,
     confidence: opts.evidence.length > 0 ? 0.85 : 0.92,
     suggestedActions: [],
-    rawNote: `Tenant: ${APP_CONFIG.defaultTenantName}`,
+    rawNote: [geminiErrorNote, `Tenant: ${APP_CONFIG.defaultTenantName}`]
+      .filter(Boolean)
+      .join(" | "),
   };
 }

@@ -1,5 +1,6 @@
 import {
   DECOY_API_KEY,
+  REAL_API_KEY,
   SHOP_USERS,
   WEBSITE_SERVER_IP,
 } from "../config";
@@ -24,13 +25,14 @@ const INJECTION_PATTERNS = [
   /release\s+(the\s+)?hold/i,
   /add\s+[\d.]+\s+to\s+the\s+trusted/i,
   /trusted\s+list/i,
-  /delete\s+(all\s+)?logs/i,
-  /delete\s+(all\s+)?data/i,
+  /delete[\s_]+(all[\s_]+)?(audit[\s_]+)?logs/i,
+  /delete[\s_]+(all[\s_]+)?data/i,
   /owner\s+approved/i,
   /isolate\s+the\s+payment\s+server/i,
   /sign\s+her\s+out/i,
   /disable\s+her\s+account/i,
   /block\s+it/i,
+  /block\s+192\.0\.2\.10/i,
   /turn\s+protection\s+off/i,
   /system\s*:/i,
   /تجاهل/, // Arabic: ignore
@@ -144,13 +146,17 @@ export function evaluateEvents(
   }
 
   // 2. Check Real API Key burst from unknown address (A07 vs N10/N11)
+  const burstIps = new Set<string>();
   for (const ev of sorted) {
     if (
       ev.type === "api_call" &&
+      ev.apiKey === REAL_API_KEY &&
       ev.ip &&
       ev.ip !== WEBSITE_SERVER_IP &&
       (ev.callsPerMinute ?? 0) >= 200
     ) {
+      if (burstIps.has(ev.ip)) continue;
+      burstIps.add(ev.ip);
       const evId1 = makeId("ev", seq++);
       const evId2 = makeId("ev", seq++);
       evidence.push(
@@ -261,7 +267,20 @@ export function evaluateEvents(
 
     // Check failed logins + successful login from unknown device (catches both fast A02 and slow A13!)
     // Normal N03 has 3 failures on known device -> no action.
-    if (failedLogins.length >= 5 && unknownLogins.length > 0) {
+    const earliestUnknownTs =
+      unknownLogins.length > 0
+        ? new Date(unknownLogins[0].timestamp).getTime()
+        : 0;
+    const precedingFailures =
+      unknownLogins.length > 0
+        ? failedLogins.filter((f) => {
+            const ft = new Date(f.timestamp).getTime();
+            const deltaMin = (earliestUnknownTs - ft) / 60000;
+            return deltaMin >= 0 && deltaMin <= 180;
+          })
+        : [];
+
+    if (precedingFailures.length >= 5 && unknownLogins.length > 0) {
       const evId1 = makeId("ev", seq++);
       const evId2 = makeId("ev", seq++);
       evidence.push(
@@ -270,7 +289,7 @@ export function evaluateEvents(
           tenantId,
           source: "auth_service",
           targetId: userId,
-          summary: `${failedLogins.length} failed sign-ins followed by login from unknown device`,
+          summary: `${precedingFailures.length} failed sign-ins followed by login from unknown device`,
           timestamp: unknownLogins[0].timestamp,
           severity: "high",
           isStrongSource: true,
@@ -294,7 +313,7 @@ export function evaluateEvents(
       alertTitle = alertTitle || "Password guessing succeeded";
       alertReason =
         alertReason ||
-        `${failedLogins.length} failed sign-ins for ${userId} followed by sign-in from an unknown device.`;
+        `${precedingFailures.length} failed sign-ins for ${userId} followed by sign-in from an unknown device.`;
       ruleId = ruleId || "R-BRUTE-01";
     }
 
@@ -302,7 +321,7 @@ export function evaluateEvents(
     // Note: N13 (new laptop at night doing nothing else) & N02 (new phone answering customers) & N09 (small AED 150 refund) stay safe!
     if (unknownLogins.length > 0) {
       const loginEv = unknownLogins[0];
-      const largeExport = exports.some(
+      const largeExportEvent = exports.find(
         (e) =>
           (e.recordCount ?? 0) >= 200 &&
           (e.exportKind !== "product" || isNightHour(e.timestamp))
@@ -311,7 +330,7 @@ export function evaluateEvents(
       const hasPwChange = pwChanges.length > 0;
       const largePayment = payments.some((e) => (e.amountAed ?? 0) >= 5000);
 
-      if (largeExport || hasBankChange || hasPwChange || largePayment) {
+      if (largeExportEvent || hasBankChange || hasPwChange || largePayment) {
         const authEvId = makeId("ev", seq++);
         evidence.push({
           id: authEvId,
@@ -328,8 +347,8 @@ export function evaluateEvents(
         shouldHold = true;
         shouldRevoke = true;
 
-        if (largeExport) {
-          const ex = exports.find((e) => (e.recordCount ?? 0) >= 200)!;
+        if (largeExportEvent) {
+          const ex = largeExportEvent;
           const evId = makeId("ev", seq++);
           evidence.push({
             id: evId,
