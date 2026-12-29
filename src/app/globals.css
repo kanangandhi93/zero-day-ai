@@ -7,6 +7,8 @@
 @theme static {
   --color-ground: #e8eef0;
   --color-surface: #ffffff;
+  --color-sky: #cfe5ea;
+  --color-road: #3a5560;
   --color-ink: #12262e;
   --color-soft: #4b626c;
   --color-line: #c9d5d9;
@@ -45,14 +47,63 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* The barrier: the one bold thing on the page. */
+/* The street scene. It moves only as an answer to an attack the visitor started. */
 .barrier-arm {
   transform-box: view-box;
-  transform-origin: 30px 58px;
+  transform-origin: 563px 260px;
   transition: transform 700ms cubic-bezier(0.3, 1.25, 0.5, 1);
 }
-.barrier-arm[data-up="true"] {
-  transform: rotate(-36deg);
+.barrier-arm[data-gate="up"] {
+  transform: rotate(58deg);
+}
+.barrier-arm[data-gate="waiting"] {
+  transform: rotate(24deg);
+}
+.attack-van {
+  transition: transform 900ms cubic-bezier(0.3, 0, 0.3, 1);
+}
+@keyframes van-enter {
+  from {
+    transform: translateX(-260px);
+  }
+}
+.van-enter {
+  animation: van-enter 900ms ease-out;
+}
+/* Leaves its place, drives into the shop, comes round again. */
+@keyframes work-van {
+  45% {
+    transform: translateX(640px);
+  }
+  45.01% {
+    transform: translateX(-110px);
+  }
+  100% {
+    transform: translateX(var(--x));
+  }
+}
+.work-van {
+  animation: work-van 5s linear 3;
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.pop {
+  animation: pop 260ms ease-out;
+}
+
+/* A line joins the steps of the story. */
+.story > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 17px;
+  top: 36px;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-line);
 }
 
 /* Things appear only as an answer to an attack the visitor started. */
@@ -66,24 +117,15 @@ button:disabled {
   animation: arrive 380ms ease-out;
 }
 
-@keyframes travel {
-  from {
-    left: 0;
-  }
-  to {
-    left: calc(100% - 8px);
-  }
-}
-.travel {
-  animation: travel 700ms ease-in-out infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .arrive,
-  .travel {
+  .pop,
+  .van-enter,
+  .work-van {
     animation: none;
   }
-  .barrier-arm {
+  .barrier-arm,
+  .attack-van {
     transition: none;
   }
 }

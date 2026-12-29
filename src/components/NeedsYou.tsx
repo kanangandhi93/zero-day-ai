@@ -2,7 +2,7 @@
 
 import React from "react";
 import { actionLabel } from "@/lib/labels";
-import { Button, Empty, targetName, type Actions, type AppState } from "./ui";
+import { Avatar, Button, Empty, targetName, type Actions, type AppState } from "./ui";
 
 /** Everything that waits for a person, most urgent first. */
 export default function NeedsYou({ state, actions }: { state: AppState; actions: Actions }) {
@@ -18,8 +18,11 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
   return (
     <ul className="space-y-2">
       {questions.map((q) => (
-        <li key={q.id} className="rounded-md bg-ground/70 p-3">
-          <p className="font-medium">Was this really {targetName(state, q.userId).split(" ")[0]}?</p>
+        <li key={q.id} className="rounded-xl bg-ground/70 p-4">
+          <p className="flex items-center gap-2.5 font-semibold">
+            <Avatar state={state} id={q.userId} className="h-8 w-8" />
+            Was this really {targetName(state, q.userId).split(" ")[0]}?
+          </p>
           <p className="mt-1 text-sm text-ink">{q.detail}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
@@ -45,7 +48,7 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
       {approvals.map((p) => {
         const needsRehearsal = p.action.action === "isolate_server";
         return (
-          <li key={p.id} className="rounded-md bg-ground/70 p-3">
+          <li key={p.id} className="rounded-xl bg-ground/70 p-4">
             <p className="font-medium">
               {actionLabel(p.action.action)}: {targetName(state, p.action.targetId)}?
             </p>
@@ -92,7 +95,7 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
       })}
 
       {held.map((h) => (
-        <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-ground/70 p-3">
+        <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-ground/70 p-4">
           <p className="text-sm text-ink">
             <strong className="text-ink">{h.label}</strong> by {targetName(state, h.userId).split(" ")[0]} is on hold
           </p>

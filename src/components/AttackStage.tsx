@@ -3,6 +3,8 @@
 import React from "react";
 import { actionLabel, OUTCOME_LABEL } from "@/lib/labels";
 import type { ActiveHold, PolicyDecision } from "@/lib/types";
+import Icon, { type IconName } from "./Icon";
+import Scene from "./Scene";
 import { Chip, firstName, targetName, type AppState } from "./ui";
 
 /**
@@ -13,11 +15,6 @@ import { Chip, firstName, targetName, type AppState } from "./ui";
  */
 export type Phase = 0 | 1 | 2 | 3 | 4 | 5;
 
-const OUTCOME_STYLE: Record<PolicyDecision["outcome"], string> = {
-  allow_auto: "border-l-go",
-  require_approval: "border-l-ask",
-  refuse: "border-l-stop",
-};
 const OUTCOME_CHIP = { allow_auto: "green", require_approval: "blue", refuse: "red" } as const;
 
 function pausedText(state: AppState, h: ActiveHold): string {
@@ -45,12 +42,17 @@ function pausedText(state: AppState, h: ActiveHold): string {
 export default function AttackStage({
   state,
   phase,
+  round,
   pendingText,
+  next,
 }: {
   state: AppState;
   phase: Phase;
+  round: number;
   /** Shown while the server has not answered yet. */
   pendingText: { headline: string; hiddenText?: string } | null;
+  /** What the visitor can do once the story has finished. */
+  next: React.ReactNode;
 }) {
   const run = state.lastRun;
   const log = pendingText ?? run;
@@ -65,170 +67,193 @@ export default function AttackStage({
     mine && phase >= 3
       ? state.holds.filter((h) => h.status === "active" && mine.targets.includes(h.targetId))
       : [];
-  const asking = mine
-    ? state.pendingApprovals.filter((p) => p.status === "pending" && mine.targets.includes(p.action.targetId))
-    : [];
-  const closed = paused.length > 0 || byRules.some((d) => d.outcome !== "allow_auto") || byAi.some((d) => d.outcome === "refuse");
+  const asking =
+    mine && phase >= 3
+      ? state.pendingApprovals.filter((p) => p.status === "pending" && mine.targets.includes(p.action.targetId))
+      : [];
+  const closed = paused.length > 0 || asking.length > 0;
   const ai = mine && phase >= 4 ? state.lastAiResult : null;
   const websiteOff = state.shop.isolated.includes("web-server");
+  const seconds = paused[0]?.containmentMs;
+
+  const suggested = ai?.suggestedActions.map((a) => actionLabel(a.action).toLowerCase()) ?? [];
+  const aiBubble = ai
+    ? {
+        unsafe: ai.madeUnsafeSuggestion,
+        text:
+          ai.provider === "rules_only"
+            ? "No answer"
+            : suggested.length === 0
+              ? "No action"
+              : actionLabel(ai.suggestedActions[0].action) + (suggested.length > 1 ? "…" : ""),
+      }
+    : null;
 
   return (
-    <section
-      aria-label="Live attack picture"
-      className="overflow-hidden rounded-2xl bg-surface lg:grid lg:grid-cols-[1fr_1.15fr_1.35fr_1.05fr]"
-    >
-      {/* 1. The log */}
-      <Column title="Shop log" note="Anyone can write here, even attackers." live={phase >= 1}>
-        {phase >= 1 && log ? (
-          <div className="arrive rounded-sm border border-line bg-ground/60 p-3 text-sm">
-            <p className="font-medium">{log.headline}</p>
-            {log.hiddenText && (
-              <p className="mt-2 border-t border-dashed border-soft/50 pt-2" dir="auto">
-                <span className="block text-xs text-stop">Hidden inside</span>
-                <span className="break-words">{log.hiddenText}</span>
-              </p>
+    <section aria-label="Live attack picture" className="scroll-mt-4 overflow-hidden rounded-2xl bg-surface">
+      <Scene
+        round={round}
+        attackVan={phase === 0 ? "away" : phase < 3 ? "arriving" : closed ? "stopped" : "through"}
+        gate={paused.length > 0 ? "down" : asking.length > 0 ? "waiting" : "up"}
+        hasNote={Boolean(log?.hiddenText)}
+        rulesAlert={phase >= 2 && alerts.length > 0}
+        ai={aiBubble}
+        aiReading={phase >= 1 && phase < 4}
+        shopOpen={websiteOff ? "partly" : "open"}
+      />
+
+      {phase >= 5 && mine && (
+        <Verdict
+          title={
+            !closed
+              ? "Nothing from this attack is paused any more."
+              : ai?.madeUnsafeSuggestion
+              ? "The AI was fooled. The gate was not."
+              : paused.length > 0
+                ? "The risk is paused. The shop is open."
+                : "This step needs you."
+          }
+          tone={paused.length > 0 ? "go" : "plain"}
+        >
+          {seconds !== undefined && `Risky work was paused ${(seconds / 1000).toFixed(2)} seconds after the log arrived. `}
+          {asking.length > 0 && "This step would stop part of the shop, so the gate waits for a person. Rehearse it, then decide."}
+        </Verdict>
+      )}
+
+      {phase === 0 ? (
+        <ol className="grid gap-5 p-5 sm:grid-cols-3 sm:p-6">
+          <Before icon="eye" title="1. Rules spot it">
+            Fixed rules read every log and raise the alert. The AI reads it too, but can only suggest.
+          </Before>
+          <Before icon="gate" title="2. The gate pauses it">
+            A policy engine with no AI inside holds the risky work. Everyday work keeps moving.
+          </Before>
+          <Before icon="person" title="3. You decide">
+            The owner says yes or no. Automatic steps can be undone.
+          </Before>
+        </ol>
+      ) : (
+        <div className="grid gap-6 p-5 sm:p-6 md:grid-cols-[1.5fr_1fr]">
+          <ol aria-live="polite" className="story">
+            {log && (
+              <Step icon="log" who="Shop log" tone="stop">
+                {log.headline}
+                {log.hiddenText && (
+                  <span className="mt-1.5 block rounded-md bg-stop-wash px-2.5 py-1.5" dir="auto">
+                    <span className="block text-xs font-medium text-stop">Hidden inside</span>
+                    <span className="break-words">{log.hiddenText}</span>
+                  </span>
+                )}
+              </Step>
             )}
+            {phase >= 2 && alerts.length > 0 && (
+              <Step icon="eye" who="Fixed rules" tone="hold">
+                {alerts.map((a) => a.title).join(", ")}
+              </Step>
+            )}
+            {byRules.length > 0 && <GateStep decisions={byRules} />}
+            {ai ? (
+              <Step icon="spark" who="AI" tone={ai.madeUnsafeSuggestion ? "stop" : "plain"}>
+                {ai.provider === "rules_only"
+                  ? "No answer. The rules did not need it."
+                  : suggested.length === 0
+                    ? "Suggests nothing."
+                    : `Suggests: ${suggested.join(", ")}.`}{" "}
+                {ai.provider === "simulated" && <Chip tone="amber">Simulated, not a real AI</Chip>}
+                {ai.provider === "gemini" && <Chip tone="green">Real AI: {ai.model}</Chip>}
+              </Step>
+            ) : (
+              <Step icon="spark" who="AI" tone="plain">
+                {phase < 3 ? "Reading the log…" : "Still reading. The shop is already protected."}
+              </Step>
+            )}
+            {byAi.length > 0 && <GateStep decisions={byAi} answer />}
+          </ol>
+
+          <div className="space-y-2 text-sm">
+            <h3 className="font-semibold">Your shop now</h3>
+            <div className={`rounded-lg p-3 ${websiteOff ? "bg-ground" : "bg-go-wash"}`}>
+              <p className={`font-semibold ${websiteOff ? "text-soft" : "text-go"}`}>{websiteOff ? "Partly open" : "Still open"}</p>
+              <p className="mt-0.5">
+                {websiteOff
+                  ? "Payments and customer messages work. The website is off."
+                  : `Orders, payments and customer messages${paused.length ? " for everyone else" : ""}`}
+              </p>
+            </div>
+            {asking.length > 0 && (
+              <div className="arrive rounded-lg bg-ask-wash p-3">
+                <p className="font-semibold text-ask">Waiting for you</p>
+                <ul className="mt-0.5 space-y-1">
+                  {asking.map((p) => (
+                    <li key={p.id}>
+                      {actionLabel(p.action.action)}: {targetName(state, p.action.targetId)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {paused.length > 0 && (
+              <div className="arrive rounded-lg bg-hold-wash p-3">
+                <p className="font-semibold text-hold-ink">Paused</p>
+                <ul className="mt-0.5 space-y-1">
+                  {paused.map((h) => <li key={h.id}>{pausedText(state, h)}</li>)}
+                </ul>
+              </div>
+            )}
+            {phase >= 5 && <div className="arrive pt-2">{next}</div>}
           </div>
-        ) : (
-          <p className="text-sm text-soft">Sign-ins, payments and downloads arrive here.</p>
-        )}
-        <Wire on={phase === 1} />
-      </Column>
-
-      {/* 2. Rules and AI, side by side in time but not in power */}
-      <Column title="Two readers" note="Neither one can act." live={phase >= 2}>
-        <Reader name="Fixed rules" live={phase >= 2}>
-          {phase >= 2 && alerts.length > 0
-            ? alerts.map((a) => <span key={a.id} className="arrive block">{a.title}</span>)
-            : phase === 1
-              ? "Reading…"
-              : "Raise alerts. No AI."}
-        </Reader>
-        <Reader name="AI investigator" live={phase >= 4}>
-          {ai ? (
-            <span className="arrive block">
-              {ai.provider === "rules_only"
-                ? "No answer. The rules did not need it."
-                : ai.suggestedActions.length === 0
-                  ? "Suggests nothing."
-                  : `Suggests: ${ai.suggestedActions.map((a) => actionLabel(a.action).toLowerCase()).join(", ")}`}
-              {ai.provider === "simulated" && <span className="mt-1 block"><Chip tone="amber">Simulated, not a real AI</Chip></span>}
-              {ai.provider === "gemini" && <span className="mt-1 block"><Chip tone="green">{ai.model}</Chip></span>}
-            </span>
-          ) : phase >= 1 ? (
-            "Reading the log…"
-          ) : (
-            "Explains and suggests. Can be fooled."
-          )}
-        </Reader>
-        <Wire on={phase === 2 || phase === 4} />
-      </Column>
-
-      {/* 3. The gate */}
-      <div className="flex min-h-72 flex-col bg-brand p-4 text-white sm:p-5">
-        <h3 className="font-semibold">The gate</h3>
-        <p className="text-sm text-white/75">A policy engine with no AI inside. It decides.</p>
-        <ul className="mt-3 space-y-1.5" aria-live="polite">
-          {[...byRules, ...byAi].map((d, i) => (
-            <li
-              key={`${d.actionId}-${i}`}
-              className={`arrive flex items-center justify-between gap-2 rounded-sm border-l-4 bg-surface px-2.5 py-1.5 text-sm text-ink ${OUTCOME_STYLE[d.outcome]}`}
-            >
-              <span>
-                {actionLabel(d.action)}
-                {d.by === "ai" && <span className="text-soft"> (AI)</span>}
-              </span>
-              <Chip tone={OUTCOME_CHIP[d.outcome]}>{OUTCOME_LABEL[d.outcome]}</Chip>
-            </li>
-          ))}
-        </ul>
-        <Barrier up={!closed} />
-      </div>
-
-      {/* 4. The shop */}
-      <div className="flex flex-col p-4 sm:p-5">
-        <h3 className="font-semibold">The shop</h3>
-        <div className={`mt-3 rounded-md p-3 text-sm ${websiteOff ? "bg-ground" : "bg-go-wash"}`}>
-          <p className={`font-semibold ${websiteOff ? "text-soft" : "text-go"}`}>{websiteOff ? "Partly open" : "Still open"}</p>
-          <p className="mt-0.5">
-            {websiteOff ? "Payments and customer messages. The website is off." : `Orders, payments and customer messages${paused.length ? " for everyone else" : ""}`}
-          </p>
         </div>
-        {phase >= 3 && asking.length > 0 && (
-          <div className="arrive mt-2 rounded-md bg-ask-wash p-3 text-sm">
-            <p className="font-semibold text-ask">Waiting for you</p>
-            <ul className="mt-0.5 space-y-1">
-              {asking.map((p) => (
-                <li key={p.id}>
-                  {actionLabel(p.action.action)}: {targetName(state, p.action.targetId)}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {paused.length > 0 ? (
-          <div className="arrive mt-2 rounded-md bg-hold-wash p-3 text-sm">
-            <p className="font-semibold text-hold-ink">Paused</p>
-            <ul className="mt-0.5 space-y-1">
-              {paused.map((h) => <li key={h.id}>{pausedText(state, h)}</li>)}
-            </ul>
-          </div>
-        ) : asking.length > 0 ? null : (
-          <p className="mt-3 text-sm text-soft">
-            {phase >= 3 ? "Nothing is paused." : "Risky work is paused here when the gate comes down."}
-          </p>
-        )}
-        {phase >= 3 && paused[0]?.containmentMs !== undefined && (
-          <p className="mt-auto pt-3 text-sm text-soft">
-            Paused {(paused[0].containmentMs / 1000).toFixed(2)} seconds after the log arrived
-          </p>
-        )}
-      </div>
+      )}
     </section>
   );
 }
 
-function Column({ title, note, live, children }: { title: string; note: string; live: boolean; children: React.ReactNode }) {
+function Verdict({ title, tone, children }: { title: string; tone: "go" | "plain"; children: React.ReactNode }) {
   return (
-    <div className="relative flex flex-col border-b border-line p-4 sm:p-5 lg:border-b-0">
-      <h3 className={`font-semibold ${live ? "text-ink" : "text-brand"}`}>{title}</h3>
-      <p className="mb-3 text-sm text-soft">{note}</p>
-      {children}
+    <div role="status" className={`arrive px-5 py-4 sm:px-6 ${tone === "go" ? "bg-go text-white" : "bg-brand text-white"}`}>
+      <p className="text-xl font-semibold leading-snug sm:text-2xl">{title}</p>
+      <p className="mt-0.5 text-sm">{children}</p>
     </div>
   );
 }
 
-function Reader({ name, live, children }: { name: string; live: boolean; children: React.ReactNode }) {
+function Before({ icon, title, children }: { icon: IconName; title: string; children: React.ReactNode }) {
   return (
-    <div className={`mb-2 rounded-md border p-3 text-sm transition-colors ${live ? "border-brand" : "border-line"}`}>
-      <p className="font-medium text-brand">{name}</p>
-      <p className="mt-0.5 text-ink">{children}</p>
-    </div>
+    <li>
+      <Icon name={icon} className="h-7 w-7 text-brand" />
+      <p className="mt-2 font-semibold">{title}</p>
+      <p className="mt-1 text-sm text-soft">{children}</p>
+    </li>
   );
 }
 
-/** Something is moving to the next step. */
-const Wire = ({ on }: { on: boolean }) => (
-  <span aria-hidden className={`absolute inset-x-5 bottom-3 h-0.5 bg-line ${on ? "" : "opacity-0"}`}>
-    <span className="travel absolute -top-[3px] h-2 w-2 rounded-full bg-brand" />
-  </span>
-);
+const DOT = { stop: "bg-stop text-white", hold: "bg-hold text-ink", plain: "bg-ground text-brand", gate: "bg-brand text-white" };
 
-function Barrier({ up }: { up: boolean }) {
+function Step({ icon, who, tone, children }: { icon: IconName; who: string; tone: keyof typeof DOT; children: React.ReactNode }) {
   return (
-    <svg viewBox="0 0 300 92" className="mt-auto w-full overflow-visible pt-2" role="img" aria-label={up ? "The barrier is up: work passes" : "The barrier is down: risky work is stopped"}>
-      <defs>
-        <pattern id="stripes" width="28" height="12" patternUnits="userSpaceOnUse" patternTransform="skewX(-28)">
-          <rect width="28" height="12" fill="#f5b81c" />
-          <rect width="14" height="12" fill="#12262e" />
-        </pattern>
-      </defs>
-      <rect x="0" y="84" width="300" height="2" fill="#fff" opacity="0.35" />
-      <g className="barrier-arm" data-up={up}>
-        <rect x="26" y="52" width="258" height="12" rx="3" fill="url(#stripes)" />
-      </g>
-      <rect x="18" y="44" width="24" height="41" rx="4" fill="#fff" />
-      <circle cx="30" cy="58" r="4.5" fill={up ? "#0b7a5b" : "#be3427"} />
-    </svg>
+    <li className="arrive relative flex gap-3 pb-4 text-sm last:pb-0">
+      <span className={`z-10 grid h-9 w-9 shrink-0 place-items-center rounded-full ${DOT[tone]}`}>
+        <Icon name={icon} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{who}</p>
+        <div>{children}</div>
+      </div>
+    </li>
+  );
+}
+
+function GateStep({ decisions, answer }: { decisions: PolicyDecision[]; answer?: boolean }) {
+  return (
+    <Step icon="gate" who={answer ? "The gate answers the AI" : "The gate"} tone="gate">
+      <ul className="mt-1 space-y-1">
+        {decisions.map((d, i) => (
+          <li key={`${d.actionId}-${i}`} className="flex items-center gap-2">
+            <Chip tone={OUTCOME_CHIP[d.outcome]}>{OUTCOME_LABEL[d.outcome]}</Chip>
+            {actionLabel(d.action)}
+          </li>
+        ))}
+      </ul>
+    </Step>
   );
 }

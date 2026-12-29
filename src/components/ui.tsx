@@ -36,6 +36,7 @@ export function Logo({ className = "" }: { className?: string }) {
 const TONE = {
   plain: "border border-line bg-surface text-ink hover:border-brand",
   main: "border border-brand bg-brand text-white hover:bg-brand-deep",
+  attack: "border border-stop bg-stop text-white hover:brightness-90",
   go: "border border-go bg-go text-white hover:brightness-90",
   stop: "border border-stop bg-stop text-white hover:brightness-90",
 };
@@ -54,7 +55,7 @@ export function Button({
     <button
       type="button"
       {...rest}
-      className={`rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-55 ${TONE[tone]} ${className}`}
+      className={`rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-55 ${TONE[tone]} ${className}`}
     >
       {waiting ? "Working…" : children}
     </button>
@@ -62,12 +63,14 @@ export function Button({
 }
 
 export function Panel({
+  id,
   title,
   count,
   note,
   children,
   className = "",
 }: {
+  id?: string;
   title: string;
   count?: number;
   note?: string;
@@ -75,7 +78,7 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl bg-surface p-5 ${className}`}>
+    <section id={id} className={`scroll-mt-4 rounded-2xl bg-surface p-5 ${className}`}>
       <h2 className="text-lg font-semibold">
         {title}
         {count ? <span className="ml-2 font-normal text-soft">{count}</span> : null}
@@ -103,11 +106,27 @@ export function Chip({ tone, children }: { tone: ChipTone; children: React.React
   );
 }
 
+const FACE = ["#0e4a5a", "#0b7a5b", "#8a4b1f", "#6a4a8c", "#1f5fa8"];
+
+/** A person, always in the same colour. */
+export function Avatar({ state, id, className = "h-9 w-9" }: { state: AppState; id: string; className?: string }) {
+  const at = state.people.findIndex((p) => p.id === id);
+  return (
+    <span
+      aria-hidden
+      className={`grid shrink-0 place-items-center rounded-full text-sm font-semibold text-white ${className}`}
+      style={{ background: FACE[Math.max(at, 0) % FACE.length] }}
+    >
+      {targetName(state, id)[0]}
+    </span>
+  );
+}
+
 export const Empty = ({ children }: { children: React.ReactNode }) => (
   <p className="max-w-prose text-sm text-soft">{children}</p>
 );
 
-export const field = "rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-ink";
+export const field = "rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-ink";
 
 export const time = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });

@@ -89,8 +89,11 @@ export default function TestsTab({
         </Panel>
       </div>
 
-      <Panel title="Every case" count={suite.cases.length}>
-        <ul className="divide-y divide-line">
+      <details className="rounded-2xl bg-surface p-5">
+        <summary className="cursor-pointer text-lg font-semibold">
+          Every case <span className="font-normal text-soft">{suite.cases.length}</span>
+        </summary>
+        <ul className="mt-3 divide-y divide-line">
           {suite.cases.map((c) => (
             <li key={c.id} className="flex gap-3 py-3 text-sm">
               <span className="w-10 shrink-0 text-soft">{c.id}</span>
@@ -105,7 +108,7 @@ export default function TestsTab({
             </li>
           ))}
         </ul>
-      </Panel>
+      </details>
     </div>
   );
 }

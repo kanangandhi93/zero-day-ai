@@ -2,8 +2,20 @@
 
 import React, { useState } from "react";
 import type { ShopActivity } from "@/lib/types";
+import Icon, { type IconName } from "./Icon";
 import NeedsYou from "./NeedsYou";
-import { Button, Chip, countryName, Empty, field, Panel, targetName, time, type Actions, type AppState } from "./ui";
+import { Avatar, Button, Chip, countryName, Empty, field, Panel, targetName, time, type Actions, type AppState } from "./ui";
+
+const PLACES = [
+  { id: "own", label: "Own device, at the office" },
+  { id: "new", label: "New laptop, in the UAE" },
+  { id: "attacker", label: "Unknown phone, in Brazil" },
+];
+
+const PICK = (on: boolean) =>
+  `flex cursor-pointer items-center gap-2 rounded-full border py-1 pl-1.5 pr-3 text-sm has-focus-visible:outline-3 has-focus-visible:outline-ask ${
+    on ? "border-brand bg-brand text-white" : "border-line hover:border-brand"
+  }`;
 
 export default function ShopTab({ state, actions }: { state: AppState; actions: Actions }) {
   const { busy, send } = actions;
@@ -28,27 +40,45 @@ export default function ShopTab({ state, actions }: { state: AppState; actions: 
 
   return (
     <div className="space-y-5">
+      <div className="pb-1 pt-2">
+        <h2 className="text-3xl font-semibold leading-tight tracking-tight text-brand">Be an employee, or a thief with their password.</h2>
+        <p className="mt-1.5 max-w-3xl text-lg text-soft">
+          Everyday work goes through. Risky work that looks wrong is paused. Try this: sign in as Lina from Brazil,
+          then download 800 customer records.
+        </p>
+      </div>
       {state.shop.isolated.length > 0 && (
         <p className="rounded-md bg-stop-wash px-4 py-2.5 text-sm text-stop">
           {state.shop.isolated.map((x) => targetName(state, x)).join(" and ")} isolated. Work that needs it is
           refused until someone undoes this under Attack it.
         </p>
       )}
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid items-start gap-5 lg:grid-cols-2">
         <Panel title="Sign in" note="Play an employee or an attacker who has their password.">
-          <div className="flex flex-wrap gap-2">
-            <select aria-label="Who" className={field} value={userId} onChange={(e) => setUserId(e.target.value)}>
+          <fieldset>
+            <legend className="text-sm font-medium">Who</legend>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
               {state.people.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+                <label key={p.id} className={PICK(userId === p.id)}>
+                  <input type="radio" name="who" className="sr-only" checked={userId === p.id} onChange={() => setUserId(p.id)} />
+                  <Avatar state={state} id={p.id} className="h-7 w-7" />
+                  {p.name.split(" ")[0]}
+                </label>
               ))}
-            </select>
-            <select aria-label="From where" className={field} value={place} onChange={(e) => setPlace(e.target.value)}>
-              <option value="own">Own device, at the office</option>
-              <option value="new">New laptop, in the UAE</option>
-              <option value="attacker">Unknown phone, in Brazil</option>
-            </select>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
+            </div>
+          </fieldset>
+          <fieldset className="mt-3">
+            <legend className="text-sm font-medium">From where</legend>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {PLACES.map((x) => (
+                <label key={x.id} className={PICK(place === x.id)}>
+                  <input type="radio" name="place" className="sr-only" checked={place === x.id} onChange={() => setPlace(x.id)} />
+                  <span className="py-1 pl-1.5">{x.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button
               tone="go"
               disabled={off}
@@ -105,6 +135,7 @@ export default function ShopTab({ state, actions }: { state: AppState; actions: 
               <li key={x.id}>
                 <label className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm ${session?.id === x.id ? "bg-ground" : ""}`}>
                   <input type="radio" name="session" className="accent-brand" checked={session?.id === x.id} onChange={() => setPicked(x.id)} />
+                  <Avatar state={state} id={x.userId} className="h-7 w-7" />
                   <span className="flex-1 text-ink">
                     {targetName(state, x.userId).split(" ")[0]}, {x.isKnownDevice ? "known device" : "unknown device"}, {countryName(x.country)}
                   </span>
@@ -117,14 +148,15 @@ export default function ShopTab({ state, actions }: { state: AppState; actions: 
           </ul>
         </Panel>
 
+        <div className="space-y-5">
         <Panel
           title={session ? `Work as ${targetName(state, session.userId).split(" ")[0]}` : "Work"}
           note={session ? `From ${session.isKnownDevice ? "a known" : "an unknown"} device in ${countryName(session.country)}.` : undefined}
         >
           <h3 className="text-sm font-semibold text-go">Normal work</h3>
           <div className="mt-1.5 flex flex-wrap gap-2">
-            <Button disabled={off || !session} waiting={busy === "view_orders"} onClick={() => work("view_orders")}>Look at orders</Button>
-            <Button disabled={off || !session} waiting={busy === "answer_customer"} onClick={() => work("answer_customer")}>Answer a customer</Button>
+            <Button disabled={off || !session} waiting={busy === "view_orders"} onClick={() => work("view_orders")}><Face icon="orders">Look at orders</Face></Button>
+            <Button disabled={off || !session} waiting={busy === "answer_customer"} onClick={() => work("answer_customer")}><Face icon="talk">Answer a customer</Face></Button>
           </div>
           <h3 className="mt-4 text-sm font-semibold text-hold-ink">Risky work</h3>
           <div className="mt-1.5 space-y-2">
@@ -133,7 +165,7 @@ export default function ShopTab({ state, actions }: { state: AppState; actions: 
                 AED{" "}
                 <input type="number" min={1} max={1000000} className={`${field} w-28`} value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
               </label>
-              <Button disabled={off || !session || amount < 1} waiting={busy === "payment"} onClick={() => work("payment", { amountAed: Math.round(amount) })}>Pay</Button>
+              <Button disabled={off || !session || amount < 1} waiting={busy === "payment"} onClick={() => work("payment", { amountAed: Math.round(amount) })}><Face icon="pay">Pay</Face></Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input aria-label="Number of records" type="number" min={1} max={100000} className={`${field} w-28`} value={records} onChange={(e) => setRecords(Number(e.target.value))} />
@@ -143,29 +175,36 @@ export default function ShopTab({ state, actions }: { state: AppState; actions: 
                 <option value="report">report records</option>
                 <option value="product">products</option>
               </select>
-              <Button disabled={off || !session || records < 1} waiting={busy === "export"} onClick={() => work("export", { recordCount: Math.round(records), exportKind: kind })}>Download</Button>
+              <Button disabled={off || !session || records < 1} waiting={busy === "export"} onClick={() => work("export", { recordCount: Math.round(records), exportKind: kind })}><Face icon="download">Download</Face></Button>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button disabled={off || !session} waiting={busy === "bank_change"} onClick={() => work("bank_change")}>Change bank account</Button>
-              <Button disabled={off || !session} waiting={busy === "password_change"} onClick={() => work("password_change")}>Change password</Button>
+              <Button disabled={off || !session} waiting={busy === "bank_change"} onClick={() => work("bank_change")}><Face icon="bank">Change bank account</Face></Button>
+              <Button disabled={off || !session} waiting={busy === "password_change"} onClick={() => work("password_change")}><Face icon="lock">Change password</Face></Button>
             </div>
           </div>
         </Panel>
+      <Panel title="Waiting for you">
+        <NeedsYou state={state} actions={actions} />
+      </Panel>
+        </div>
       </div>
 
-      <section aria-label="What happened" className="grid overflow-hidden rounded-xl sm:grid-cols-[1fr_14px_1fr]">
+      <section aria-label="What happened" className="grid overflow-hidden rounded-2xl sm:grid-cols-[1fr_14px_1fr]">
         <Lane title="Kept running" empty="Work that goes through appears here." rows={running} state={state} tone="go" />
         {/* The barrier again, seen from above */}
         <div aria-hidden className="h-3 sm:h-auto" style={{ background: "repeating-linear-gradient(-28deg, #f5b81c 0 14px, #12262e 14px 28px)" }} />
         <Lane title="Paused or stopped" empty="Work that is held or refused appears here." rows={paused} state={state} tone="hold" />
       </section>
-
-      <Panel title="Waiting for you">
-        <NeedsYou state={state} actions={actions} />
-      </Panel>
     </div>
   );
 }
+
+const Face = ({ icon, children }: { icon: IconName; children: React.ReactNode }) => (
+  <span className="flex items-center gap-2">
+    <Icon name={icon} className="h-4.5 w-4.5 text-brand" />
+    {children}
+  </span>
+);
 
 function Lane({
   title,

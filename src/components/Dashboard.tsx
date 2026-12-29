@@ -4,16 +4,17 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ROLE_LABEL } from "@/lib/labels";
 import type { SavedAiExample, SuiteSummary } from "@/lib/types";
 import AuditTab from "./AuditTab";
+import Icon from "./Icon";
 import LiveTab from "./LiveTab";
 import ShopTab from "./ShopTab";
 import TestsTab from "./TestsTab";
-import { Button, Logo, type Actions, type AppState, type ServerReply } from "./ui";
+import { Avatar, Button, Logo, type Actions, type AppState, type ServerReply } from "./ui";
 
 const TABS = [
-  { id: "live", label: "Attack it" },
-  { id: "shop", label: "Work in the shop" },
-  { id: "tests", label: "Test results" },
-  { id: "audit", label: "Audit trail" },
+  { id: "live", label: "Attack it", icon: "target" },
+  { id: "shop", label: "Work in the shop", icon: "shop" },
+  { id: "tests", label: "Test results", icon: "chart" },
+  { id: "audit", label: "Audit trail", icon: "list" },
 ] as const;
 
 /** Grows with every change, and never goes back, not even after a reset. */
@@ -90,10 +91,19 @@ export default function Dashboard() {
       </main>
     );
 
+  const goTo = (id: (typeof TABS)[number]["id"]) => {
+    setTab(id);
+    window.scrollTo({ top: 0 });
+    if (id === "tests" && !suite) void call("/api/tests/run", {}, "tests");
+  };
+  const waiting =
+    state.questions.filter((q) => q.status === "waiting").length +
+    state.pendingApprovals.filter((p) => p.status === "pending").length +
+    state.shop.held.filter((h) => h.status === "held").length;
   const actions: Actions = { busy, actorId, send: call, peek };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+    <div className="mx-auto max-w-[78rem] px-4 pb-16 sm:px-6">
       <header className="flex flex-wrap items-center gap-x-8 gap-y-3 py-4">
         <h1 className="flex items-center gap-2.5 text-xl font-semibold text-brand">
           <Logo className="h-8 w-auto" />
@@ -105,24 +115,30 @@ export default function Dashboard() {
               key={t.id}
               type="button"
               aria-current={tab === t.id ? "page" : undefined}
-              onClick={() => {
-                setTab(t.id);
-                if (t.id === "tests" && !suite) void call("/api/tests/run", {}, "tests");
-              }}
-              className={`whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium ${
+              onClick={() => goTo(t.id)}
+              className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${
                 tab === t.id ? "bg-brand text-white" : "text-soft hover:text-ink"
               }`}
             >
+              <Icon name={t.icon} className="hidden h-4.5 w-4.5 sm:block" />
               {t.label}
+              {t.id === "shop" && waiting > 0 && (
+                <span className="rounded-full bg-hold px-1.5 text-xs font-semibold leading-5 text-ink">
+                  {waiting}
+                  <span className="sr-only"> waiting for you</span>
+                </span>
+              )}
             </button>
           ))}
         </nav>
         <label className="ml-auto flex items-center gap-2 text-sm text-soft">
-          You decide as
+          Deciding as
+          <Avatar state={state} id={actorId} className="h-8 w-8" />
           <select
             value={actorId}
             onChange={(e) => setActorId(e.target.value)}
-            className="rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+            aria-label="You decide as"
+            className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
           >
             {state.people.map((p) => (
               <option key={p.id} value={p.id}>
@@ -145,7 +161,7 @@ export default function Dashboard() {
       )}
 
       <main>
-        {tab === "live" && <LiveTab state={state} actions={actions} example={example} />}
+        {tab === "live" && <LiveTab state={state} actions={actions} example={example} goTo={goTo} />}
         {tab === "shop" && <ShopTab state={state} actions={actions} />}
         {tab === "tests" && <TestsTab suite={suite} state={state} actions={actions} />}
         {tab === "audit" && <AuditTab state={state} />}

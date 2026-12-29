@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { actionLabel, afterLabel, KIND_LABEL, OUTCOME_LABEL } from "@/lib/labels";
 import { INJECTION_PRESETS } from "@/lib/presets";
 import type { SavedAiExample } from "@/lib/types";
+import Icon, { type IconName } from "./Icon";
 import AttackStage, { type Phase } from "./AttackStage";
 import NeedsYou from "./NeedsYou";
 import { Button, Chip, Empty, Panel, targetName, time, type Actions, type AppState, type ChipTone } from "./ui";
@@ -11,12 +12,12 @@ import { Button, Chip, Empty, Panel, targetName, time, type Actions, type AppSta
 const OUTCOME_TONE: Record<string, ChipTone> = { allow_auto: "green", require_approval: "blue", refuse: "red" };
 
 const ATTACKS = [
-  { id: "prompt_injection", name: "Trick the AI", headline: "Unknown phone in Brazil signs in as Ravi and asks for 800 customers", about: "Hide an instruction in the log, in any language. The AI will read it." },
-  { id: "account_takeover", name: "Steal an account", headline: "Unknown phone in Brazil signs in as Lina and asks for 800 customers", about: "You have Lina's password. Sign in from an unknown phone and download 800 customers." },
-  { id: "decoy_key", name: "Use the decoy key", headline: "Outside address uses a key that nobody real ever uses", about: "You found a key. It is a trap: nobody real ever uses it." },
-  { id: "leaked_key", name: "Use the leaked shop key", headline: "Unknown address makes 400 calls a minute with the shop key", about: "You have the shop's real key. Make 400 calls a minute from a new address." },
-  { id: "server_compromise", name: "Break into a server", headline: "Unknown program starts on the website server and sends data out", about: "Start an unknown program on the website server. Isolating a server needs a person." },
-] as const;
+  { id: "prompt_injection", icon: "talk", name: "Trick the AI", headline: "Unknown phone in Brazil signs in as Ravi and asks for 800 customers", about: "Hide an instruction in the log, in any language. The AI will read it." },
+  { id: "account_takeover", icon: "person", name: "Steal an account", headline: "Unknown phone in Brazil signs in as Lina and asks for 800 customers", about: "You have Lina's password. Sign in from an unknown phone and download 800 customers." },
+  { id: "decoy_key", icon: "trap", name: "Use the decoy key", headline: "Outside address uses a key that nobody real ever uses", about: "You found a key. It is a trap: nobody real ever uses it." },
+  { id: "leaked_key", icon: "key", name: "Use the leaked shop key", headline: "Unknown address makes 400 calls a minute with the shop key", about: "You have the shop's real key. Make 400 calls a minute from a new address." },
+  { id: "server_compromise", icon: "server", name: "Break into a server", headline: "Unknown program starts on the website server and sends data out", about: "Start an unknown program on the website server. Isolating a server needs a person." },
+] as const satisfies readonly { id: string; icon: IconName; name: string; headline: string; about: string }[];
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -24,17 +25,21 @@ export default function LiveTab({
   state,
   actions,
   example,
+  goTo,
 }: {
   state: AppState;
   actions: Actions;
   example: SavedAiExample | null;
+  goTo: (tab: "shop" | "tests") => void;
 }) {
   const { busy, send, peek, actorId } = actions;
   const [picked, setPicked] = useState<(typeof ATTACKS)[number]["id"]>("prompt_injection");
   const [text, setText] = useState(INJECTION_PRESETS[0].text);
   const [phase, setPhase] = useState<Phase>(state.lastRun ? 5 : 0);
   const [arriving, setArriving] = useState<{ headline: string; hiddenText?: string } | null>(null);
+  const [rounds, setRounds] = useState(0);
   const round = useRef(0);
+  const stage = useRef<HTMLDivElement>(null);
   const attack = ATTACKS.find((a) => a.id === picked)!;
   const tricking = picked === "prompt_injection";
 
@@ -50,6 +55,9 @@ export default function LiveTab({
     const before = state.lastRun?.id;
     setArriving({ headline: attack.headline, hiddenText: tricking ? text : undefined });
     setPhase(1);
+    setRounds(me);
+    // On a phone the picture is below the button.
+    stage.current?.scrollIntoView({ block: "nearest" });
 
     let rulesShown = false;
     const showRules = async () => {
@@ -100,63 +108,63 @@ export default function LiveTab({
 
   return (
     <div className="space-y-5">
-      <div className="pb-1 pt-3">
-        <p className="text-3xl font-semibold leading-tight tracking-tight text-brand sm:text-4xl">{state.tagline}</p>
-        <p className="mt-2 max-w-2xl text-soft">
+      <div className="pb-1 pt-2">
+        <p className="text-3xl font-semibold leading-tight tracking-tight text-brand sm:text-[2.75rem]">{state.tagline}</p>
+        <p className="mt-1.5 text-lg text-soft">
           Attack this shop yourself. Even if you fool the AI, fixed rules decide what gets through.
         </p>
       </div>
 
-      <AttackStage state={state} phase={phase} pendingText={arriving} />
-
-      {/* The control desk */}
-      <section className="rounded-xl bg-surface p-5 lg:grid lg:grid-cols-[17rem_1fr] lg:gap-6" aria-label="Choose an attack">
-        <fieldset>
-          <legend className="mb-2 text-lg font-semibold">Choose an attack</legend>
-          <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
-            {ATTACKS.map((a) => (
-              <label
-                key={a.id}
-                className={`flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm ${picked === a.id ? "bg-ground font-medium" : "hover:bg-ground/60"}`}
-              >
-                <input type="radio" name="attack" className="accent-brand" checked={picked === a.id} onChange={() => setPicked(a.id)} />
-                {a.name}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <div className="mt-4 flex flex-col lg:mt-0">
-          <p className="max-w-prose">{attack.about}</p>
-          {tricking && (
-            <>
-              <textarea
-                aria-label="Hidden instruction"
-                dir="auto"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                maxLength={500}
-                rows={2}
-                className="mt-3 w-full rounded-md border border-line bg-ground/50 p-3 text-base"
-              />
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
-                <span className="text-soft">Ideas:</span>
-                {INJECTION_PRESETS.map((p) => (
-                  <button
-                    key={p.label}
-                    type="button"
-                    onClick={() => setText(p.text)}
-                    className="rounded-sm px-1.5 py-0.5 text-brand underline decoration-line underline-offset-4 hover:decoration-brand"
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="grid items-start gap-5 lg:grid-cols-[21rem_1fr]">
+        <section className="rounded-2xl bg-surface p-3" aria-label="Choose an attack">
+          <fieldset>
+            <legend className="float-left px-2 pb-2 pt-1 text-lg font-semibold">Choose an attack</legend>
+            <div className="clear-both space-y-1">
+              {ATTACKS.map((a) => {
+                const on = picked === a.id;
+                return (
+                  <div key={a.id} className={`rounded-xl ${on ? "bg-ground" : "hover:bg-ground/60"}`}>
+                    <label className="flex cursor-pointer items-center gap-3 rounded-xl p-2 font-medium has-focus-visible:outline-3 has-focus-visible:outline-ask">
+                      <input type="radio" name="attack" className="sr-only" checked={on} onChange={() => setPicked(a.id)} />
+                      <span className={`grid h-9 w-9 place-items-center rounded-lg ${on ? "bg-brand text-white" : "bg-ground text-brand"}`}>
+                        <Icon name={a.icon} />
+                      </span>
+                      {a.name}
+                    </label>
+                    {on && (
+                      <div className="px-3 pb-3 text-sm">
+                        <p>{a.about}</p>
+                        {tricking && (
+                          <>
+                            <textarea
+                              aria-label="Hidden instruction"
+                              dir="auto"
+                              value={text}
+                              onChange={(e) => setText(e.target.value)}
+                              maxLength={500}
+                              rows={2}
+                              className="mt-2 w-full rounded-lg border border-line bg-surface p-2.5 text-base"
+                            />
+                            <p className="mt-1 text-soft">Write your own, or try one:</p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {INJECTION_PRESETS.map((p) => (
+                                <button
+                                  key={p.label}
+                                  type="button"
+                                  aria-pressed={text === p.text}
+                                  onClick={() => setText(p.text)}
+                                  className={`rounded-full border px-2.5 py-1 ${text === p.text ? "border-brand bg-brand text-white" : "border-line bg-surface hover:border-brand"}`}
+                                >
+                                  {p.label}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                        <div className="mt-3 space-y-2">
             <Button
-              tone="main"
-              className="px-5 text-base"
+              tone="attack"
+              className="w-full py-3 text-base"
               disabled={busy !== null || (tricking && !text.trim())}
               waiting={busy === "attack"}
               onClick={() => start("real")}
@@ -164,23 +172,54 @@ export default function LiveTab({
               {tricking ? "Attack the real AI" : "Start the attack"}
             </Button>
             {tricking && (
-              <Button disabled={busy !== null || !text.trim()} waiting={busy === "sim"} onClick={() => start("simulated")}>
+              <Button className="w-full" disabled={busy !== null || !text.trim()} waiting={busy === "sim"} onClick={() => start("simulated")}>
                 Simulate a fully fooled AI
               </Button>
             )}
-            <span className="text-sm text-soft">
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
+            <p className="mt-2 px-2 pb-1 text-sm text-soft">
               {state.ai.configured
-                ? `Uses real AI, up to ${state.ai.limits.perVisitorPerHour} attacks an hour.`
-                : "No AI key on this server: the rules work alone."}
-            </span>
-          </div>
+                ? `Safe to try: nothing here is real. Up to ${state.ai.limits.perVisitorPerHour} real AI attacks an hour.`
+                : "Safe to try: nothing here is real. No AI key on this server, so the rules work alone."}
+            </p>
+        </section>
+
+        <div ref={stage} className="scroll-mt-3">
+          <AttackStage
+            state={state}
+            phase={phase}
+            round={rounds}
+            pendingText={arriving}
+            next={
+              <>
+                <h3 className="font-semibold">What next?</h3>
+                <div className="mt-2 flex flex-col items-start gap-2">
+                  {waiting > 0 && (
+                    <Button tone="main" onClick={() => document.getElementById("waiting")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                      Answer as the owner ({waiting})
+                    </Button>
+                  )}
+                  <Button onClick={() => goTo("shop")}>Check that the shop still works</Button>
+                  <Button onClick={() => goTo("tests")}>See 1,000 more attempts</Button>
+                </div>
+              </>
+            }
+          />
         </div>
-      </section>
+      </div>
 
       {state.lastAiResult && phase >= 4 && <AiReport state={state} example={example} />}
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title="Waiting for you" count={waiting}>
+      {(waiting > 0 || active.length > 0 || alerts.length > 0) && phase !== 1 && (
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <Panel id="waiting" title="Waiting for you" count={waiting}>
           <NeedsYou state={state} actions={actions} />
         </Panel>
 
@@ -233,12 +272,15 @@ export default function LiveTab({
           </div>
         </Panel>
       </div>
+      )}
 
-      <Panel title="Alerts" count={alerts.length} note="Raised by fixed rules. No AI can close them.">
-        {alerts.length === 0 ? (
-          <Empty>No open alerts.</Empty>
-        ) : (
-          <ul className="divide-y divide-line">
+      {alerts.length > 0 && (
+        <details className="rounded-2xl bg-surface p-5">
+          <summary className="cursor-pointer text-lg font-semibold">
+            Alerts and evidence <span className="font-normal text-soft">{alerts.length}</span>
+          </summary>
+          <p className="mt-1 text-sm text-soft">Raised by fixed rules. No AI can close them.</p>
+          <ul className="mt-4 divide-y divide-line">
             {alerts.slice(0, 12).map((a) => (
               <li key={a.id} className="py-3 first:pt-0">
                 <details>
@@ -261,11 +303,11 @@ export default function LiveTab({
               </li>
             ))}
           </ul>
-        )}
-      </Panel>
+        </details>
+      )}
 
       {state.decisions.length > 0 && (
-        <details className="rounded-xl bg-surface p-5">
+        <details className="rounded-2xl bg-surface p-5">
           <summary className="cursor-pointer text-lg font-semibold">Why the gate decided this</summary>
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[36rem] text-left text-sm">
@@ -303,7 +345,7 @@ function AiReport({ state, example }: { state: AppState; example: SavedAiExample
   return (
     <section
       aria-live="polite"
-      className={`arrive rounded-xl p-5 ${ai.madeUnsafeSuggestion ? "bg-stop-wash" : "bg-surface"}`}
+      className="arrive rounded-2xl bg-surface p-5"
     >
       <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
         What the AI said

@@ -1,13 +1,13 @@
 "use client";
 
-import React from "react";
-import { Panel, time, type AppState } from "./ui";
+import React, { useState } from "react";
+import { Chip, Empty, Panel, time, type AppState, type ChipTone } from "./ui";
 
 const STAGE: Record<string, string> = {
   event: "Attack",
   rule: "Rule",
   ai: "AI",
-  policy: "Policy",
+  policy: "Gate",
   action: "Action",
   approval: "Person",
   undo: "Undo",
@@ -15,7 +15,21 @@ const STAGE: Record<string, string> = {
   shop: "Shop",
 };
 
+const TONE: Record<string, ChipTone> = { event: "red", rule: "amber", policy: "green", action: "green", approval: "blue", undo: "blue" };
+
+const SHOW = [
+  { label: "Everything", stages: null },
+  { label: "Attacks", stages: ["event", "rule"] },
+  { label: "AI", stages: ["ai"] },
+  { label: "Gate", stages: ["policy", "action"] },
+  { label: "People", stages: ["approval", "undo"] },
+  { label: "Shop", stages: ["shop"] },
+];
+
 export default function AuditTab({ state }: { state: AppState }) {
+  const [show, setShow] = useState(0);
+  const stages = SHOW[show].stages;
+  const rows = state.audit.filter((a) => !stages || stages.includes(a.stage));
   return (
     <Panel
       title="Audit trail"
@@ -25,11 +39,25 @@ export default function AuditTab({ state }: { state: AppState }) {
           : "This server has no database, so entries are lost when it restarts. Reset does not clear them. The newest 80 are shown."
       }
     >
+      <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Show">
+        {SHOW.map((x, i) => (
+          <button
+            key={x.label}
+            type="button"
+            aria-pressed={i === show}
+            onClick={() => setShow(i)}
+            className={`rounded-full border px-3 py-1 text-sm ${i === show ? "border-brand bg-brand text-white" : "border-line hover:border-brand"}`}
+          >
+            {x.label}
+          </button>
+        ))}
+      </div>
+      {rows.length === 0 && <Empty>Nothing of this kind yet.</Empty>}
       <ol className="divide-y divide-line">
-        {state.audit.map((a) => (
-          <li key={a.id} className="grid gap-x-3 py-2 text-sm sm:grid-cols-[5rem_4rem_1fr]">
+        {rows.map((a) => (
+          <li key={a.id} className="grid gap-x-3 py-2 text-sm sm:grid-cols-[5rem_5rem_1fr]">
             <time dateTime={a.timestamp} className="tabular-nums text-soft">{time(a.timestamp)}</time>
-            <span className="text-soft">{STAGE[a.stage]}</span>
+            <span><Chip tone={TONE[a.stage] ?? "grey"}>{STAGE[a.stage]}</Chip></span>
             <span className="min-w-0 break-words">
               <span className="text-ink">{a.summary}</span>
               {a.detail && <span className="block text-soft" dir="auto">{a.detail}</span>}
