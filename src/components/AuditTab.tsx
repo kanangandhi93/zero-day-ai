@@ -39,14 +39,14 @@ export default function AuditTab({ state }: { state: AppState }) {
           : "This server has no database, so entries are lost when it restarts. Reset does not clear them. The newest 80 are shown."
       }
     >
-      <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Show">
+      <div className="mb-3 flex flex-wrap gap-2 lg:gap-1.5" role="group" aria-label="Show">
         {SHOW.map((x, i) => (
           <button
             key={x.label}
             type="button"
             aria-pressed={i === show}
             onClick={() => setShow(i)}
-            className={`rounded-full border px-3 py-1 text-sm ${i === show ? "border-brand bg-brand text-white" : "border-line hover:border-brand"}`}
+            className={`rounded-full border px-3 py-1 text-sm max-lg:min-h-10 max-lg:px-3.5 ${i === show ? "border-brand bg-brand text-white" : "border-line hover:border-brand"}`}
           >
             {x.label}
           </button>
@@ -55,10 +55,10 @@ export default function AuditTab({ state }: { state: AppState }) {
       {rows.length === 0 && <Empty>Nothing of this kind yet.</Empty>}
       <ol className="divide-y divide-line">
         {rows.map((a) => (
-          <li key={a.id} className="grid gap-x-3 py-2 text-sm sm:grid-cols-[5rem_5rem_1fr]">
+          <li key={a.id} className="py-3.5 text-sm max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-2.5 max-lg:gap-y-1.5 lg:grid lg:grid-cols-[5rem_5rem_1fr] lg:gap-x-3 lg:py-2">
             <time dateTime={a.timestamp} className="tabular-nums text-soft">{time(a.timestamp)}</time>
             <span><Chip tone={TONE[a.stage] ?? "grey"}>{STAGE[a.stage]}</Chip></span>
-            <span className="min-w-0 break-words">
+            <span className="min-w-0 break-words max-lg:basis-full">
               <span className="text-ink">{a.summary}</span>
               {a.detail && <span className="block text-soft" dir="auto">{a.detail}</span>}
             </span>

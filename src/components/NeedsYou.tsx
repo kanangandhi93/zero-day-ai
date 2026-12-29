@@ -26,6 +26,7 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
           <p className="mt-1 text-sm text-ink">{q.detail}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
+              className="max-lg:flex-auto"
               tone="go"
               disabled={off}
               waiting={busy === `${q.id}y`}
@@ -34,6 +35,7 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
               Yes, lift the hold
             </Button>
             <Button
+              className="max-lg:flex-auto"
               tone="stop"
               disabled={off}
               waiting={busy === `${q.id}n`}
@@ -75,6 +77,7 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
                 </Button>
               )}
               <Button
+                className="max-lg:flex-auto"
                 tone="go"
                 disabled={off || (needsRehearsal && !p.rehearsal)}
                 waiting={busy === `${p.id}a`}

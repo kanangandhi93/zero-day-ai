@@ -57,7 +57,7 @@ export function Button({
     <button
       type="button"
       {...rest}
-      className={`rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-55 ${TONE[tone]} ${className}`}
+      className={`rounded-lg px-3.5 py-2 text-sm font-medium max-lg:min-h-11 max-lg:text-base transition-colors disabled:opacity-55 ${TONE[tone]} ${className}`}
     >
       {waiting ? "Working…" : children}
     </button>
@@ -124,11 +124,53 @@ export function Avatar({ state, id, className = "h-9 w-9" }: { state: AppState; 
   );
 }
 
+/** On a phone, one part of a page at a time. Wide screens show every part, so this is hidden there. */
+export function Segments<T extends string>({
+  label,
+  items,
+  value,
+  onChange,
+}: {
+  label: string;
+  items: { id: T; label: string; count?: number }[];
+  value: T;
+  onChange: (id: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex rounded-xl bg-line/60 p-1 lg:hidden">
+      {items.map((x) => (
+        <button
+          key={x.id}
+          type="button"
+          aria-pressed={x.id === value}
+          onClick={() => onChange(x.id)}
+          className={`flex min-h-11 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-sm sm:text-base font-medium ${
+            x.id === value ? "bg-surface text-brand" : "text-soft"
+          }`}
+        >
+          {x.label}
+          {x.count ? <Count n={x.count} /> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Classes for a part that is hidden on a phone unless it is the chosen one. */
+export const onPhone = (shown: boolean) => (shown ? "" : "max-lg:hidden");
+
+export const Count = ({ n }: { n: number }) => (
+  <span className="rounded-full bg-hold px-1.5 text-xs font-semibold leading-5 text-ink">
+    {n}
+    <span className="sr-only"> waiting for you</span>
+  </span>
+);
+
 export const Empty = ({ children }: { children: React.ReactNode }) => (
   <p className="max-w-prose text-sm text-soft">{children}</p>
 );
 
-export const field = "rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-ink";
+export const field = "rounded-lg border border-line bg-surface px-2.5 py-2 text-base text-ink max-lg:min-h-11 lg:text-sm";
 
 /**
  * True only when the AI clearly did what the attacker wanted: the scripted fooled AI, or a suggestion

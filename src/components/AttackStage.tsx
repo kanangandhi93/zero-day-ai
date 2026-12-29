@@ -5,7 +5,7 @@ import { actionLabel, OUTCOME_LABEL } from "@/lib/labels";
 import type { ActiveHold, PolicyDecision } from "@/lib/types";
 import Icon, { type IconName } from "./Icon";
 import Scene from "./Scene";
-import { Chip, firstName, targetName, wasFooled, type AppState } from "./ui";
+import { Chip, firstName, onPhone, targetName, wasFooled, type AppState } from "./ui";
 
 /**
  * How far the picture has played.
@@ -13,6 +13,7 @@ import { Chip, firstName, targetName, wasFooled, type AppState } from "./ui";
  * 4 the AI has answered, 5 the gate has judged the AI's suggestions.
  * Rules come first because they really do: protection never waits for the AI.
  */
+export type PhoneView = "attack" | "story" | "shop" | "decide";
 export type Phase = 0 | 1 | 2 | 3 | 4 | 5;
 
 const OUTCOME_CHIP = { allow_auto: "green", require_approval: "blue", refuse: "red" } as const;
@@ -45,6 +46,8 @@ export default function AttackStage({
   round,
   pendingText,
   next,
+  view,
+  parts,
 }: {
   state: AppState;
   phase: Phase;
@@ -53,6 +56,10 @@ export default function AttackStage({
   pendingText: { headline: string; hiddenText?: string } | null;
   /** What the visitor can do once the story has finished. */
   next: React.ReactNode;
+  /** Phones show one part at a time. */
+  view: PhoneView;
+  /** The buttons that choose the part, on phones. */
+  parts: React.ReactNode;
 }) {
   const run = state.lastRun;
   const log = pendingText ?? run;
@@ -102,8 +109,11 @@ export default function AttackStage({
         shopOpen={websiteOff ? "partly" : "open"}
       />
 
+      {phase > 0 && view !== "attack" && <div className="p-4 lg:hidden">{parts}</div>}
+
       {phase >= 5 && mine && (
         <Verdict
+          className={onPhone(view === "story")}
           title={
             !closed
               ? "Nothing from this attack is paused any more."
@@ -123,7 +133,7 @@ export default function AttackStage({
       )}
 
       {phase === 0 ? (
-        <ol className="grid gap-5 p-5 sm:grid-cols-3 sm:p-6">
+        <ol className="hidden lg:grid gap-5 p-5 grid-cols-3 sm:p-6">
           <Before icon="eye" title="1. Rules spot it">
             Fixed rules read every log and raise the alert. The AI reads it too, but can only suggest.
           </Before>
@@ -135,8 +145,8 @@ export default function AttackStage({
           </Before>
         </ol>
       ) : (
-        <div className="grid gap-6 p-5 sm:p-6 md:grid-cols-[1.5fr_1fr]">
-          <ol aria-live="polite" className="story">
+        <div className={`grid gap-6 p-5 max-lg:pt-4 sm:p-6 lg:grid-cols-[1.5fr_1fr] ${onPhone(view === "story" || view === "shop")}`}>
+          <ol aria-live="polite" className={`story ${onPhone(view === "story")}`}>
             {log && (
               <Step icon="log" who="Shop log" tone="stop">
                 {log.headline}
@@ -172,8 +182,8 @@ export default function AttackStage({
             {byAi.length > 0 && <GateStep decisions={byAi} answer />}
           </ol>
 
-          <div className="space-y-2 text-sm">
-            <h3 className="font-semibold">Your shop now</h3>
+          <div className={`space-y-2 text-sm max-lg:space-y-3 max-lg:text-base ${onPhone(view === "shop")}`}>
+            <h3 className="font-semibold max-lg:hidden">Your shop now</h3>
             <div className={`rounded-lg p-3 ${websiteOff ? "bg-ground" : "bg-go-wash"}`}>
               <p className={`font-semibold ${websiteOff ? "text-soft" : "text-go"}`}>{websiteOff ? "Partly open" : "Still open"}</p>
               <p className="mt-0.5">
@@ -202,7 +212,7 @@ export default function AttackStage({
                 </ul>
               </div>
             )}
-            {phase >= 5 && <div className="arrive pt-2">{next}</div>}
+            {phase >= 5 && <div className="arrive pt-2 max-lg:hidden">{next}</div>}
           </div>
         </div>
       )}
@@ -210,10 +220,10 @@ export default function AttackStage({
   );
 }
 
-function Verdict({ title, tone, children }: { title: string; tone: "go" | "plain"; children: React.ReactNode }) {
+function Verdict({ title, tone, className, children }: { title: string; className: string; tone: "go" | "plain"; children: React.ReactNode }) {
   return (
-    <div role="status" className={`arrive px-5 py-4 sm:px-6 ${tone === "go" ? "bg-go text-white" : "bg-brand text-white"}`}>
-      <p className="text-xl font-semibold leading-snug sm:text-2xl">{title}</p>
+    <div role="status" className={`arrive px-5 py-4 max-lg:mx-4 max-lg:rounded-xl sm:px-6 ${className} ${tone === "go" ? "bg-go text-white" : "bg-brand text-white"}`}>
+      <p className="text-balance text-xl font-semibold leading-snug sm:text-2xl">{title}</p>
       <p className="mt-0.5 text-sm">{children}</p>
     </div>
   );
@@ -233,7 +243,7 @@ const DOT = { stop: "bg-stop text-white", hold: "bg-hold text-ink", plain: "bg-g
 
 function Step({ icon, who, tone, children }: { icon: IconName; who: string; tone: keyof typeof DOT; children: React.ReactNode }) {
   return (
-    <li className="arrive relative flex gap-3 pb-4 text-sm last:pb-0">
+    <li className="arrive relative flex gap-3 pb-5 text-base last:pb-0 lg:pb-4 lg:text-sm">
       <span className={`z-10 grid h-9 w-9 shrink-0 place-items-center rounded-full ${DOT[tone]}`}>
         <Icon name={icon} />
       </span>

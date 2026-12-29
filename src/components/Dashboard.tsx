@@ -8,13 +8,13 @@ import Icon from "./Icon";
 import LiveTab from "./LiveTab";
 import ShopTab from "./ShopTab";
 import TestsTab from "./TestsTab";
-import { Avatar, Button, Logo, type Actions, type AppState, type ServerReply } from "./ui";
+import { Avatar, Button, Count, Logo, type Actions, type AppState, type ServerReply } from "./ui";
 
 const TABS = [
-  { id: "live", label: "Attack it", icon: "target" },
-  { id: "shop", label: "Work in the shop", icon: "shop" },
-  { id: "tests", label: "Test results", icon: "chart" },
-  { id: "audit", label: "Audit trail", icon: "list" },
+  { id: "live", label: "Attack it", short: "Attack", icon: "target" },
+  { id: "shop", label: "Work in the shop", short: "Shop", icon: "shop" },
+  { id: "tests", label: "Test results", short: "Tests", icon: "chart" },
+  { id: "audit", label: "Audit trail", short: "Audit", icon: "list" },
 ] as const;
 
 /** Grows with every change, and never goes back, not even after a reset. */
@@ -103,13 +103,13 @@ export default function Dashboard() {
   const actions: Actions = { busy, actorId, send: call, peek };
 
   return (
-    <div className="mx-auto max-w-[78rem] px-4 pb-16 sm:px-6">
-      <header className="flex flex-wrap items-center gap-x-8 gap-y-3 py-4">
-        <h1 className="flex items-center gap-2.5 text-xl font-semibold text-brand">
+    <div className="mx-auto max-w-xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:max-w-[78rem] lg:pb-16 sm:px-6">
+      <header className="flex items-center gap-x-3 py-3 lg:gap-x-8 lg:py-4">
+        <h1 className="flex items-center gap-2 whitespace-nowrap text-lg font-semibold text-brand lg:gap-2.5 lg:text-xl">
           <Logo className="h-8 w-auto" />
           {state.appName}
         </h1>
-        <nav className="order-last flex w-full gap-1 overflow-x-auto lg:order-none lg:w-auto" aria-label="Sections">
+        <nav className="hidden gap-1 lg:flex" aria-label="Sections">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -120,25 +120,20 @@ export default function Dashboard() {
                 tab === t.id ? "bg-brand text-white" : "text-soft hover:text-ink"
               }`}
             >
-              <Icon name={t.icon} className="hidden h-4.5 w-4.5 sm:block" />
+              <Icon name={t.icon} className="h-4.5 w-4.5" />
               {t.label}
-              {t.id === "shop" && waiting > 0 && (
-                <span className="rounded-full bg-hold px-1.5 text-xs font-semibold leading-5 text-ink">
-                  {waiting}
-                  <span className="sr-only"> waiting for you</span>
-                </span>
-              )}
+              {t.id === "shop" && waiting > 0 && <Count n={waiting} />}
             </button>
           ))}
         </nav>
         <label className="ml-auto flex items-center gap-2 text-sm text-soft">
-          Deciding as
-          <Avatar state={state} id={actorId} className="h-8 w-8" />
+          <span className="max-lg:sr-only">Deciding as</span>
+          <Avatar state={state} id={actorId} className="h-8 w-8 max-lg:hidden" />
           <select
             value={actorId}
             onChange={(e) => setActorId(e.target.value)}
             aria-label="You decide as"
-            className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+            className="rounded-lg border border-line bg-surface px-2 py-1.5 text-base text-ink max-lg:min-h-11 max-lg:w-42 lg:text-sm"
           >
             {state.people.map((p) => (
               <option key={p.id} value={p.id}>
@@ -166,6 +161,27 @@ export default function Dashboard() {
         {tab === "tests" && <TestsTab suite={suite} state={state} actions={actions} />}
         {tab === "audit" && <AuditTab state={state} />}
       </main>
+
+      {/* Phones: the menu sits where the thumb is. */}
+      <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
+        <div className="mx-auto grid max-w-xl grid-cols-4">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-current={tab === t.id ? "page" : undefined}
+              onClick={() => goTo(t.id)}
+              className={`flex min-h-16 flex-col items-center justify-center gap-1 text-[0.8125rem] font-medium ${tab === t.id ? "text-brand" : "text-soft"}`}
+            >
+              <span className={`relative rounded-full px-4 py-1 ${tab === t.id ? "bg-brand text-white" : ""}`}>
+                <Icon name={t.icon} />
+                {t.id === "shop" && waiting > 0 && <span className="absolute -right-1 -top-1"><Count n={waiting} /></span>}
+              </span>
+              {t.short}
+            </button>
+          ))}
+        </div>
+      </nav>
 
       <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm text-soft">
         <p>All people, companies and data are invented. You have your own copy of the shop.</p>

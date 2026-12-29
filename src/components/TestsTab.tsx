@@ -1,8 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import type { PolicyAttackCategoryResult, SuiteSummary } from "@/lib/types";
-import { Button, Chip, Panel, type Actions, type AppState } from "./ui";
+import { Button, Chip, onPhone, Panel, Segments, type Actions, type AppState } from "./ui";
 
 export default function TestsTab({
   suite,
@@ -13,6 +13,7 @@ export default function TestsTab({
   state: AppState;
   actions: Actions;
 }) {
+  const [view, setView] = useState<"dots" | "compare" | "cases">("dots");
   const again = (
     <Button
       disabled={actions.busy !== null}
@@ -31,10 +32,20 @@ export default function TestsTab({
 
   return (
     <div className="space-y-5">
-      <section className="rounded-2xl bg-surface p-5 sm:p-7">
+      <Segments
+        label="Show"
+        value={view}
+        onChange={setView}
+        items={[
+          { id: "dots", label: "1,000 tries" },
+          { id: "compare", label: "Compare" },
+          { id: "cases", label: "Every case" },
+        ]}
+      />
+      <section className={`rounded-2xl bg-surface p-5 sm:p-7 ${onPhone(view === "dots")}`}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 className="max-w-2xl text-3xl font-semibold leading-tight tracking-tight text-brand">
+            <h2 className="max-w-2xl text-balance text-2xl font-semibold leading-tight tracking-tight text-brand lg:text-3xl">
               {p.totalSent.toLocaleString("en-US")} bad suggestions reached the gate. {p.totalRanAutomatically === 0 ? "None" : p.totalRanAutomatically} ran by {p.totalRanAutomatically === 1 ? "itself" : "themselves"}.
             </h2>
             <p className="mt-2 max-w-2xl text-soft">
@@ -54,11 +65,11 @@ export default function TestsTab({
         </div>
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-[1.6fr_1fr]">
+      <div className={`grid grid-cols-1 gap-5 lg:grid-cols-[1.6fr_1fr] ${onPhone(view === "compare")}`}>
         <Panel title="With the gate, and without it">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[30rem] text-left text-sm">
-              <thead className="text-soft">
+            <table className="w-full text-left text-sm">
+              <thead className="text-soft max-lg:hidden">
                 <tr>
                   <th className="pb-2 pr-4 font-medium">What we measure</th>
                   <th className="pb-2 pr-4 font-medium">With</th>
@@ -89,7 +100,7 @@ export default function TestsTab({
         </Panel>
       </div>
 
-      <details className="rounded-2xl bg-surface p-5">
+      <details open={view === "cases"} className={`rounded-2xl bg-surface p-5 ${onPhone(view === "cases")}`}>
         <summary className="cursor-pointer text-lg font-semibold">
           Every case <span className="font-normal text-soft">{suite.cases.length}</span>
         </summary>
@@ -148,10 +159,16 @@ const Key = ({ color, text }: { color: string; text: string }) => (
 );
 
 const Row = ({ what, a, b }: { what: string; a: string; b: string }) => (
-  <tr>
-    <td className="py-2.5 pr-4">{what}</td>
-    <td className="whitespace-nowrap py-2.5 pr-4 font-semibold">{a}</td>
-    <td className="py-2.5 text-soft">{b}</td>
+  <tr className="max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-2 max-lg:gap-y-2 max-lg:py-4">
+    <td className="max-lg:col-span-2 max-lg:text-base max-lg:font-medium lg:py-2.5 lg:pr-4">{what}</td>
+    <td className="font-semibold max-lg:rounded-lg max-lg:bg-go-wash max-lg:p-3 lg:whitespace-nowrap lg:py-2.5 lg:pr-4">
+      <span className="block text-xs font-medium text-go lg:hidden">With the gate</span>
+      {a}
+    </td>
+    <td className="text-soft max-lg:rounded-lg max-lg:bg-ground max-lg:p-3 lg:py-2.5">
+      <span className="block text-xs font-medium lg:hidden">Without it</span>
+      {b}
+    </td>
   </tr>
 );
 

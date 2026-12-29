@@ -15,26 +15,45 @@ export interface SceneProps {
   shopOpen: "open" | "partly";
 }
 
-const VAN_X = { away: -110, arriving: 150, stopped: 318, through: 660 };
+/** The same street, laid out twice, so that nothing is cut off on a phone. */
+const WIDE = {
+  view: "0 0 800 300", up: 0, rules: 150, ai: 318, gate: 0, arm: 146, sign: 1, shop: "",
+  work: [170, 440], shopX: 640, van: { away: -110, arriving: 150, stopped: 326, through: 660 }, vanSize: 0.9, workSize: 0.84,
+};
+const NARROW: typeof WIDE = {
+  view: "0 0 400 288", up: -12, rules: 58, ai: 178, gate: -307, arm: 96, sign: 0.8, shop: "translate(-144 96) scale(0.68)",
+  work: [30, 190], shopX: 300, van: { away: -90, arriving: 6, stopped: 82, through: 306 }, vanSize: 0.8, workSize: 0.78,
+};
 
 /**
  * The idea of the whole product as one street: everyday work has its own lane and keeps moving,
  * risky work has a gate. Every part follows what the server really decided.
  */
-export default function Scene({ round, attackVan, gate, hasNote, rulesAlert, ai, aiReading, shopOpen }: SceneProps) {
+export default function Scene(props: SceneProps) {
+  return (
+    <>
+      <Street {...props} at={WIDE} className="max-lg:hidden" />
+      <Street {...props} at={NARROW} className="lg:hidden" />
+    </>
+  );
+}
+
+function Street({ at, className, round, attackVan, gate, hasNote, rulesAlert, ai, aiReading, shopOpen }: SceneProps & { at: typeof WIDE; className: string }) {
   const label =
     attackVan === "away"
       ? "A street leads to a shop. Everyday work drives in one lane. Risky work has a lane with a gate. The barrier is up."
       : `The attack is ${attackVan === "stopped" ? (gate === "waiting" ? "waiting for a person" : "stopped at the gate") : attackVan === "through" ? "no longer held" : "on its way"}. The barrier is ${gate === "waiting" ? "halfway" : gate}. Everyday work keeps moving into the shop.`;
+  const stripes = at === WIDE ? "stripes-wide" : "stripes-narrow";
   return (
-    <svg viewBox="0 0 800 300" preserveAspectRatio="xMaxYMid slice" className="block h-52 w-full bg-sky sm:h-auto" role="img" aria-label={label}>
+    <svg viewBox={at.view} className={`block w-full bg-sky ${className}`} role="img" aria-label={label}>
       <defs>
-        <pattern id="stripes" width="28" height="12" patternUnits="userSpaceOnUse" patternTransform="skewX(-28)">
+        <pattern id={stripes} width="28" height="12" patternUnits="userSpaceOnUse" patternTransform="skewX(-28)">
           <rect width="28" height="12" fill="var(--color-hold)" />
           <rect width="14" height="12" fill="var(--color-ink)" />
         </pattern>
       </defs>
 
+      <g transform={`translate(0 ${at.up})`}>
       {/* The town behind */}
       <circle cx="468" cy="62" r="24" fill="#fff" opacity="0.75" />
       <path
@@ -47,13 +66,13 @@ export default function Scene({ round, attackVan, gate, hasNote, rulesAlert, ai,
       <rect y="178" width="800" height="122" fill="var(--color-road)" />
       <rect y="178" width="800" height="5" fill="#fff" opacity="0.35" />
       <path d="M0 236H800" stroke="#fff" strokeWidth="3" strokeDasharray="22 18" opacity="0.6" />
-      <g fill="#fff" fontSize="14" fontWeight="500">
+      <g fill="#fff" fontSize={at === WIDE ? 14 : 12} fontWeight="500">
         <text x="16" y="230" opacity="0.92">Everyday work</text>
         <text x="16" y="291" opacity="0.92">Risky work</text>
       </g>
 
       {/* Reader 1: fixed rules, a camera on a pole */}
-      <g transform="translate(150 0)">
+      <g transform={`translate(${at.rules} 0)`}>
         <rect x="-3" y="112" width="6" height="68" fill="var(--color-brand)" />
         <rect x="-24" y="94" width="42" height="24" rx="5" fill="var(--color-brand)" />
         <path d="M18 100l14-6v24l-14-6z" fill="var(--color-brand)" />
@@ -63,7 +82,7 @@ export default function Scene({ round, attackVan, gate, hasNote, rulesAlert, ai,
       </g>
 
       {/* Reader 2: the AI. Helpful, but it can be talked into things. */}
-      <g transform="translate(318 0)">
+      <g transform={`translate(${at.ai} 0)`}>
         <rect x="-22" y="146" width="44" height="34" rx="8" fill="var(--color-brand)" />
         <rect x="-30" y="102" width="60" height="42" rx="14" fill="#fff" stroke="var(--color-brand)" strokeWidth="4" />
         <path d="M0 102v-9" stroke="var(--color-brand)" strokeWidth="4" />
@@ -86,21 +105,24 @@ export default function Scene({ round, attackVan, gate, hasNote, rulesAlert, ai,
 
       {/* Everyday work: runs a few rounds after an attack, then parks */}
       <g key={`w${round}`}>
-        <g className={round ? "work-van" : ""} style={{ "--x": "170px", transform: "translateX(170px)" } as React.CSSProperties}>
-          <Van y={186} body="#fff" band="var(--color-go)" />
-        </g>
-        <g className={round ? "work-van" : ""} style={{ "--x": "440px", transform: "translateX(440px)", animationDelay: "-0.9s" } as React.CSSProperties}>
-          <Van y={186} body="#fff" band="var(--color-go)" />
-        </g>
+        {at.work.map((x, i) => (
+          <g
+            key={x}
+            className={round ? "work-van" : ""}
+            style={{ "--x": `${x}px`, "--shop": `${at.shopX}px`, transform: `translateX(${x}px)`, animationDelay: `${-0.9 * i}s` } as React.CSSProperties}
+          >
+            <Van y={183} size={at.workSize} body="#fff" band="var(--color-go)" />
+          </g>
+        ))}
       </g>
 
       {/* The attack */}
       {attackVan !== "away" && (
         <g key={`a${round}`} className="van-enter">
-          <g className="attack-van" style={{ transform: `translateX(${VAN_X[attackVan]}px)` }}>
-            <Van y={243} body="var(--color-stop)" band="#fff" />
+          <g className="attack-van" style={{ transform: `translateX(${at.van[attackVan]}px)` }}>
+            <Van y={245} size={at.vanSize} body="var(--color-stop)" band="#fff" />
             {hasNote && (
-              <g transform="translate(24 238) rotate(-7)">
+              <g transform="translate(20 239) rotate(-7)">
                 <rect width="30" height="20" rx="2" fill="var(--color-hold-wash)" stroke="var(--color-ink)" strokeWidth="1.5" />
                 <path d="M6 7h18M6 13h12" stroke="var(--color-ink)" strokeWidth="1.8" />
               </g>
@@ -110,18 +132,23 @@ export default function Scene({ round, attackVan, gate, hasNote, rulesAlert, ai,
       )}
 
       {/* The gate, only across the risky lane */}
+      <g transform={`translate(${at.gate} 0)`}>
       <g className="barrier-arm" data-gate={gate}>
-        <rect x="416" y="254" width="146" height="12" rx="3" fill="url(#stripes)" />
+        <rect x={562 - at.arm} y="254" width={at.arm} height="12" rx="3" fill={`url(#${stripes})`} />
       </g>
       <rect x="550" y="240" width="26" height="54" rx="5" fill="#fff" />
       <circle cx="563" cy="260" r="6" fill={{ up: "var(--color-go)", waiting: "var(--color-hold)", down: "var(--color-stop)" }[gate]} />
-      <g>
+      <g transform={`translate(563 180) scale(${at.sign}) translate(-563 -180)`}>
         <rect x="534" y="136" width="58" height="26" rx="5" fill="var(--color-brand)" />
         <rect x="560.5" y="162" width="5" height="18" fill="var(--color-brand)" />
         <text x="563" y="154" textAnchor="middle" fontSize="14" fontWeight="600" fill="#fff">Gate</text>
       </g>
+      </g>
 
-      <Shop open={shopOpen} />
+      <g transform={at.shop || undefined}>
+        <Shop open={shopOpen} />
+      </g>
+      </g>
     </svg>
   );
 }
@@ -140,9 +167,9 @@ function Bubble({ x, y, text, tone }: { x: number; y: number; text: string; tone
   );
 }
 
-function Van({ y, body, band }: { y: number; body: string; band: string }) {
+function Van({ y, size, body, band }: { y: number; size: number; body: string; band: string }) {
   return (
-    <g transform={`translate(0 ${y})`}>
+    <g transform={`translate(0 ${y}) scale(${size})`}>
       <path d="M4 2h54a4 4 0 0 1 4 4v3h12a6 6 0 0 1 5 2.7l8 12a6 6 0 0 1 1 3.3v7a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z" fill={body} />
       <rect y="24" width="62" height="6" fill={band} />
       <path d="M66 13h8l6 10H66z" fill="var(--color-ink)" opacity="0.8" />

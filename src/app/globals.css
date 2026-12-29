@@ -73,7 +73,7 @@ button:disabled {
 /* Leaves its place, drives into the shop, comes round again. */
 @keyframes work-van {
   45% {
-    transform: translateX(640px);
+    transform: translateX(var(--shop));
   }
   45.01% {
     transform: translateX(-110px);
