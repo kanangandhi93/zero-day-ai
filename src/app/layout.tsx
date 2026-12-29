@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PauseGuard — We pause the risk, not the business.",
+  title: "Zero-day-AI — We pause the risk, not the business.",
   description:
     "AI cyber defender with a deterministic, zero-AI policy gate. Built for small businesses.",
 };

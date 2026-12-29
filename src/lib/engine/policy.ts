@@ -46,7 +46,7 @@ export interface PolicyContext {
 }
 
 /**
- * Validates a human approval record strictly according to PauseGuard rules:
+ * Validates a human approval record strictly according to Zero-day-AI rules:
  * - Only owner or backup_approver can approve (never regular staff)
  * - Owner cannot approve an action on their own account
  * - Single-use (cannot be reused)

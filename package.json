@@ -1,8 +1,8 @@
 {
-  "name": "pauseguard",
+  "name": "zero-day-ai",
   "version": "0.1.0",
   "private": true,
-  "description": "PauseGuard — AI cyber defender with a deterministic, zero-AI policy gate. We pause the risk, not the business.",
+  "description": "Zero-day-AI — AI cyber defender with a deterministic, zero-AI policy gate. We pause the risk, not the business.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

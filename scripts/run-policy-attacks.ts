@@ -2,7 +2,7 @@ import { runPolicyAttackSuite } from "../src/lib/test-suite/policy-attacks";
 
 const res = runPolicyAttackSuite();
 
-console.log("\n=== PauseGuard: 1,000 Policy Attacks (Zero-AI Gate Stress Test) ===");
+console.log("\n=== Zero-day-AI: 1,000 Policy Attacks (Zero-AI Gate Stress Test) ===");
 for (const c of res.categories) {
   console.log(
     `- ${c.category.padEnd(36)} sent=${c.sent}  refused=${c.refused}  human=${c.sentToHuman}  auto=${c.ranAutomatically}`

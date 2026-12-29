@@ -2,7 +2,7 @@ import { runAllTestCases } from "../src/lib/test-suite/cases";
 
 const { results, withPolicyStats, withoutPolicyStats } = runAllTestCases();
 
-console.log("\n=== PauseGuard: 40-Case Evaluation ===");
+console.log("\n=== Zero-day-AI: 40-Case Evaluation ===");
 for (const r of results) {
   const icon = r.withPolicyPass ? "PASS" : "FAIL";
   console.log(`[${icon}] ${r.id} (${r.type}) - ${r.scenario}`);

@@ -1,5 +1,5 @@
 export const APP_CONFIG = {
-  name: "PauseGuard",
+  name: "Zero-day-AI",
   tagline: "We pause the risk, not the business.",
   subtitle: "AI investigates. Fixed rules decide.",
   defaultTenantId: "shop-gulf-mart",

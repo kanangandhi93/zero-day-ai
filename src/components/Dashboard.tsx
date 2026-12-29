@@ -283,7 +283,7 @@ export default function Dashboard({
                 </h2>
                 <p className="mt-1.5 text-sm text-slate-400">
                   Lina&apos;s account signs in from an unknown phone and exports
-                  800 customer records (usual: 50). PauseGuard revokes the
+                  800 customer records (usual: 50). Zero-day-AI revokes the
                   session and puts risky actions on hold.
                 </p>
               </div>
@@ -434,7 +434,7 @@ export default function Dashboard({
               </h3>
               {activeHolds.length === 0 ? (
                 <p className="text-sm text-slate-500">
-                  No active holds. Trigger Demo 1 or Demo 2 to see PauseGuard
+                  No active holds. Trigger Demo 1 or Demo 2 to see Zero-day-AI
                   pause risky work automatically.
                 </p>
               ) : (

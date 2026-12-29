@@ -68,12 +68,12 @@ function createInitialState(): StoreState {
 }
 
 // Keep singleton across Next.js hot reloads
-const globalForStore = globalThis as unknown as { __pauseGuardStore?: StoreState };
+const globalForStore = globalThis as unknown as { __zeroDayAiStore?: StoreState };
 function getStore(): StoreState {
-  if (!globalForStore.__pauseGuardStore) {
-    globalForStore.__pauseGuardStore = createInitialState();
+  if (!globalForStore.__zeroDayAiStore) {
+    globalForStore.__zeroDayAiStore = createInitialState();
   }
-  return globalForStore.__pauseGuardStore;
+  return globalForStore.__zeroDayAiStore;
 }
 
 function nextId(prefix: string): string {
@@ -116,7 +116,7 @@ export function getPublicState() {
 }
 
 export function resetState() {
-  globalForStore.__pauseGuardStore = createInitialState();
+  globalForStore.__zeroDayAiStore = createInitialState();
   return getPublicState();
 }
 

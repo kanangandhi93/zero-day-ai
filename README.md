@@ -1,8 +1,8 @@
-# PauseGuard
+# Zero-day-AI
 
 > **We pause the risk, not the business.** — *AI investigates. Fixed rules decide.*
 
-PauseGuard is a cyber-defense MVP built for small businesses (Create AI Agents Championship — Best Business AI Agent). An AI investigator analyzes logs and suggests actions, while a **deterministic, zero-AI Policy Engine** decides what is allowed to run. Even if prompt injection tricks the AI, unauthorized actions cannot execute.
+Zero-day-AI is a cyber-defense MVP built for small businesses (Create AI Agents Championship — Best Business AI Agent). An AI investigator analyzes logs and suggests actions, while a **deterministic, zero-AI Policy Engine** decides what is allowed to run. Even if prompt injection tricks the AI, unauthorized actions cannot execute.
 
 ## Architecture
 
@@ -20,7 +20,7 @@ Synthetic Shop Logs
 ```bash
 npm install
 npm test        # Runs 40 scenario cases + 1,000 policy attacks + 6 approval rules
-npm run dev     # Starts PauseGuard dashboard at http://localhost:3000
+npm run dev     # Starts Zero-day-AI dashboard at http://localhost:3000
 ```
 
 ## Verified Results (Latest Run)
@@ -41,7 +41,7 @@ Copy `.env.example` to `.env.local` if you want to connect live services:
 
 ## Key Files
 
-- `src/lib/config.ts` — App name (`PauseGuard`), protected entities, rate limits, timeouts
+- `src/lib/config.ts` — App name (`Zero-day-AI`), protected entities, rate limits, timeouts
 - `src/lib/engine/policy.ts` — Zero-AI Policy Engine & approval validation
 - `src/lib/engine/rules.ts` — Deterministic behavioral & correlation rules
 - `src/lib/ai/adapter.ts` — Pluggable Gemini API + simulated fallback adapter

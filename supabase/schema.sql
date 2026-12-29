@@ -1,4 +1,4 @@
--- PauseGuard Supabase PostgreSQL Schema
+-- Zero-day-AI Supabase PostgreSQL Schema
 -- Optional: the app runs zero-config with an in-memory store when Supabase env vars are absent.
 
 create table if not exists tenants (
