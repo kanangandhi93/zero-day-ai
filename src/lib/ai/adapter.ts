@@ -26,7 +26,7 @@ export async function investigateWithAI(
   opts: InvestigateOptions
 ): Promise<AIInvestigationResult> {
   const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
   const seq = opts.seqStart ?? 900;
   const nowIso = new Date().toISOString();
 
@@ -233,9 +233,15 @@ export async function investigateWithAI(
     };
   }
 
+  const usedLiveFallback = Boolean(geminiErrorNote);
   return {
-    provider: apiKey ? "gemini" : "rules_fallback",
-    model: apiKey ? model : "rules-only fallback (no GEMINI_API_KEY)",
+    provider: apiKey && !usedLiveFallback ? "gemini" : "rules_fallback",
+    model:
+      apiKey && !usedLiveFallback
+        ? model
+        : usedLiveFallback
+          ? `${model} (fallback)`
+          : "rules-only fallback (no GEMINI_API_KEY)",
     summary:
       opts.evidence.length > 0
         ? `Investigated ${opts.events.length} event(s) and found ${opts.evidence.length} verified evidence item(s). Recommending Zero-day-AI policy review before any action runs.`

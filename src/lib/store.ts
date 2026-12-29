@@ -103,7 +103,7 @@ export function getPublicState() {
     maxAutoBlocksPerHour: APP_CONFIG.maxAutoBlocksPerHour,
     aiConfigured: Boolean(process.env.GEMINI_API_KEY),
     aiModel: process.env.GEMINI_API_KEY
-      ? process.env.GEMINI_MODEL || "gemini-2.0-flash"
+      ? process.env.GEMINI_MODEL || "gemini-3.8-flash"
       : "rules-fallback / demo-simulator",
     alerts: s.alerts,
     holds: s.holds,
