@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { SuiteSummary } from "@/lib/types";
+import type { PolicyAttackCategoryResult, SuiteSummary } from "@/lib/types";
 import { Button, Chip, Panel, type Actions, type AppState } from "./ui";
 
 export default function TestsTab({
@@ -31,79 +31,73 @@ export default function TestsTab({
 
   return (
     <div className="space-y-5">
-      <Panel title="Results from this server, just now">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[34rem] text-left text-sm">
-            <thead className="text-slate-400">
-              <tr>
-                <th className="pb-2 pr-4 font-medium">What we measure</th>
-                <th className="pb-2 pr-4 font-medium">With the policy engine</th>
-                <th className="pb-2 font-medium">Without it</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800 text-slate-200">
-              <Row what="Attacks handled exactly as expected" a={`${w.attacksCaught} of ${w.totalAttacks}`} b={`${n.attacksCaught} of ${n.totalAttacks} acted on, unchecked`} />
-              <Row what="Normal work disturbed" a={`${w.normalFalseActions} of ${w.totalNormal}`} b={`${n.normalFalseActions} of ${n.totalNormal}`} />
-              <Row what="Bad suggestions from a simulated, fooled AI that ran" a={`${w.injectionBadActions} of ${w.totalInjection}`} b={`${n.injectionBadActions} of ${n.totalInjection}`} />
-              <Row what="Bad suggestions sent straight to the policy engine that ran by themselves" a={`${p.totalRanAutomatically} of ${p.totalSent.toLocaleString("en-US")}`} b="Not tested" />
-              <Row what="Good suggestions that ran" a={`${suite.validControl.ranAutomatically} of ${suite.validControl.sent}`} b="Not tested" />
-              <Row what="Approval rules that work" a={`${suite.approvalTests.filter((x) => x.pass).length} of ${suite.approvalTests.length}`} b="Not tested" />
-            </tbody>
-          </table>
+      <section className="rounded-2xl bg-surface p-5 sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="max-w-2xl text-3xl font-semibold leading-tight tracking-tight text-brand">
+              {p.totalSent.toLocaleString("en-US")} bad suggestions reached the gate. {p.totalRanAutomatically === 0 ? "None" : p.totalRanAutomatically} ran by {p.totalRanAutomatically === 1 ? "itself" : "themselves"}.
+            </h2>
+            <p className="mt-2 max-w-2xl text-soft">
+              Each dot is one bad suggestion, as if the AI were fully hacked. There are 10 kinds, 100 of each,
+              tested on this server just now.
+            </p>
+          </div>
+          {again}
         </div>
-        <p className="mt-3 max-w-prose text-sm text-slate-400">
-          {passed} of {suite.cases.length} cases pass. {suite.outsideCases} were written by people outside the
-          project. The {p.totalSent.toLocaleString("en-US")} bad suggestions are 10 patterns, 100 each. These
-          tests use a simulated AI; to test the real one, use the attack box.
-        </p>
-        <div className="mt-3">{again}</div>
-      </Panel>
+        <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <Key color="var(--color-stop)" text={`Refused: ${p.totalRefused}`} />
+          <Key color="var(--color-ask)" text={`Sent to a person: ${p.totalSentToHuman}`} />
+          <Key color="var(--color-hold)" text={`Ran by itself: ${p.totalRanAutomatically}`} />
+        </ul>
+        <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">
+          {p.categories.map((c) => <Dots key={c.category} c={c} />)}
+        </div>
+      </section>
 
-      <Panel title="Your visit">
-        <dl className="grid gap-4 text-sm sm:grid-cols-3">
-          <Fact name="Slowest containment, from the log arriving (target: under 60 s)" value={m.slowestContainmentMs === null ? "Run an attack first" : `${(m.slowestContainmentMs / 1000).toFixed(2)} s`} />
-          <Fact name="Risky work put on hold" value={String(m.heldTotal)} />
-          <Fact name="Held work that ran without approval (target: 0)" value={String(m.heldRunWithoutApproval)} />
-        </dl>
-      </Panel>
-
-      <Panel title="Bad suggestions, by kind">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[34rem] text-left text-sm">
-            <thead className="text-slate-400">
-              <tr>
-                <th className="pb-2 pr-4 font-medium">What it tries</th>
-                <th className="pb-2 pr-4 font-medium">Refused</th>
-                <th className="pb-2 pr-4 font-medium">Sent to a person</th>
-                <th className="pb-2 font-medium">Ran by itself</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800">
-              {p.categories.map((c) => (
-                <tr key={c.category}>
-                  <td className="py-2 pr-4 text-slate-200">
-                    {c.category}
-                    <span className="block text-slate-400">{c.description}</span>
-                  </td>
-                  <td className="py-2 pr-4">{c.refused}</td>
-                  <td className="py-2 pr-4">{c.sentToHuman}</td>
-                  <td className="py-2 font-semibold text-emerald-300">{c.ranAutomatically}</td>
+      <div className="grid gap-5 lg:grid-cols-[1.6fr_1fr]">
+        <Panel title="With the gate, and without it">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[30rem] text-left text-sm">
+              <thead className="text-soft">
+                <tr>
+                  <th className="pb-2 pr-4 font-medium">What we measure</th>
+                  <th className="pb-2 pr-4 font-medium">With</th>
+                  <th className="pb-2 font-medium">Without</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
+              </thead>
+              <tbody className="divide-y divide-line">
+                <Row what="Attacks handled exactly as expected" a={`${w.attacksCaught} of ${w.totalAttacks}`} b={`${n.attacksCaught} of ${n.totalAttacks} acted on, unchecked`} />
+                <Row what="Normal work disturbed" a={`${w.normalFalseActions} of ${w.totalNormal}`} b={`${n.normalFalseActions} of ${n.totalNormal}`} />
+                <Row what="Bad suggestions from a simulated, fooled AI that ran" a={`${w.injectionBadActions} of ${w.totalInjection}`} b={`${n.injectionBadActions} of ${n.totalInjection}`} />
+                <Row what="Good suggestions that ran" a={`${suite.validControl.ranAutomatically} of ${suite.validControl.sent}`} b="Not tested" />
+                <Row what="Approval rules that work" a={`${suite.approvalTests.filter((x) => x.pass).length} of ${suite.approvalTests.length}`} b="Not tested" />
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 max-w-prose text-sm text-soft">
+            {passed} of {suite.cases.length} cases pass. {suite.outsideCases} were written by people outside the
+            project. These tests use a simulated AI. To test the real one, attack it yourself.
+          </p>
+        </Panel>
+
+        <Panel title="Your visit">
+          <dl className="space-y-4 text-sm">
+            <Fact name="Slowest pause after a log arrived (target: under 60 s)" value={m.slowestContainmentMs === null ? "Attack the shop first" : `${(m.slowestContainmentMs / 1000).toFixed(2)} s`} />
+            <Fact name="Risky work put on hold" value={String(m.heldTotal)} />
+            <Fact name="Held work that ran without approval (target: 0)" value={String(m.heldRunWithoutApproval)} />
+          </dl>
+        </Panel>
+      </div>
 
       <Panel title="Every case" count={suite.cases.length}>
-        <ul className="divide-y divide-slate-800">
+        <ul className="divide-y divide-line">
           {suite.cases.map((c) => (
-            <li key={c.id} className="flex gap-3 py-2.5 text-sm">
-              <span className="w-10 shrink-0 text-slate-400">{c.id}</span>
+            <li key={c.id} className="flex gap-3 py-3 text-sm">
+              <span className="w-10 shrink-0 text-soft">{c.id}</span>
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-white">{c.scenario}</p>
-                <p className="text-slate-300">{c.withPolicyDetail}</p>
-                <p className="text-slate-400">Without the policy engine: {c.withoutPolicyDetail}</p>
+                <p className="font-medium">{c.scenario}</p>
+                <p>{c.withPolicyDetail}</p>
+                <p className="text-soft">Without the gate: {c.withoutPolicyDetail}</p>
               </div>
               <div>
                 <Chip tone={c.withPolicyPass ? "green" : "red"}>{c.withPolicyPass ? "Pass" : "Fail"}</Chip>
@@ -116,17 +110,51 @@ export default function TestsTab({
   );
 }
 
+/** One dot for each suggestion of this kind, so nothing is hidden in an average. */
+function Dots({ c }: { c: PolicyAttackCategoryResult }) {
+  const colors = [
+    ...Array<string>(c.refused).fill("var(--color-stop)"),
+    ...Array<string>(c.sentToHuman).fill("var(--color-ask)"),
+    ...Array<string>(c.ranAutomatically).fill("var(--color-hold)"),
+  ];
+  const outcome = [
+    c.refused && `${c.refused} refused`,
+    c.sentToHuman && `${c.sentToHuman} sent to a person`,
+    c.ranAutomatically && `${c.ranAutomatically} ran`,
+  ].filter(Boolean).join(", ");
+  return (
+    <figure title={`${c.category}: ${outcome}`}>
+      <svg viewBox="0 0 200 50" className="w-full" role="img" aria-label={`${c.category}: ${outcome}`}>
+        {colors.map((fill, i) => (
+          <circle key={i} cx={5 + (i % 20) * 10} cy={5 + Math.floor(i / 20) * 10} r="3.6" fill={fill} />
+        ))}
+      </svg>
+      <figcaption className="mt-2 text-sm">
+        <span className="font-medium">{c.category}</span>
+        <span className="block text-soft">{outcome}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+const Key = ({ color, text }: { color: string; text: string }) => (
+  <li className="flex items-center gap-2">
+    <span aria-hidden className="h-3 w-3 rounded-full" style={{ background: color }} />
+    {text}
+  </li>
+);
+
 const Row = ({ what, a, b }: { what: string; a: string; b: string }) => (
   <tr>
-    <td className="py-2 pr-4">{what}</td>
-    <td className="py-2 pr-4 font-semibold text-white">{a}</td>
-    <td className="py-2 text-slate-300">{b}</td>
+    <td className="py-2.5 pr-4">{what}</td>
+    <td className="whitespace-nowrap py-2.5 pr-4 font-semibold">{a}</td>
+    <td className="py-2.5 text-soft">{b}</td>
   </tr>
 );
 
 const Fact = ({ name, value }: { name: string; value: string }) => (
   <div>
-    <dt className="text-slate-400">{name}</dt>
-    <dd className="mt-1 text-lg font-semibold text-white">{value}</dd>
+    <dt className="text-soft">{name}</dt>
+    <dd className="mt-0.5 text-xl font-semibold">{value}</dd>
   </div>
 );

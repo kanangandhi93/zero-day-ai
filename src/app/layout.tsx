@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
+import { Readex_Pro } from "next/font/google";
 import "./globals.css";
 
+// One family for Latin and Arabic, because attackers and shop owners here use both.
+const readex = Readex_Pro({ subsets: ["latin", "arabic"], variable: "--font-readex", display: "swap" });
+
 export const metadata: Metadata = {
-  title: "Zero-day-AI — We pause the risk, not the business.",
+  title: "Zero-day-AI: we pause the risk, not the business.",
   description:
-    "AI cyber defender with a deterministic, zero-AI policy gate. Built for small businesses.",
+    "An AI cyber defender for small businesses. The AI investigates, and fixed rules decide.",
 };
 
 export default function RootLayout({
@@ -13,8 +17,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body className="min-h-screen antialiased">{children}</body>
+    <html lang="en" className={readex.variable}>
+      <body className="min-h-screen font-sans antialiased">{children}</body>
     </html>
   );
 }

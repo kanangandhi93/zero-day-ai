@@ -6,13 +6,6 @@ import type { SavedAiExample, SuiteSummary } from "@/lib/types";
 
 export type { AppState };
 
-/** Sends one change to the server. `busy` names the button that is waiting. */
-export interface Actions {
-  busy: string | null;
-  actorId: string;
-  send: (path: string, body: object, key: string) => Promise<void>;
-}
-
 export interface ServerReply {
   state?: AppState;
   suite?: SuiteSummary;
@@ -20,11 +13,31 @@ export interface ServerReply {
   error?: string;
 }
 
+/** Sends one change to the server. `busy` names the button that is waiting. */
+export interface Actions {
+  busy: string | null;
+  actorId: string;
+  send: (path: string, body: object, key: string) => Promise<ServerReply | null>;
+  /** Reads the latest state without locking the buttons. */
+  peek: () => Promise<AppState | null>;
+}
+
+/** The paused zero: a zero that holds one bar (risk) and lets the other through (work). */
+export function Logo({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 22 28" className={className} aria-hidden>
+      <rect x="2" y="2" width="18" height="24" rx="9" fill="none" stroke="var(--color-brand)" strokeWidth="3.4" />
+      <rect x="7" y="8" width="3" height="12" rx="1" fill="var(--color-go)" />
+      <rect x="12" y="8" width="3" height="12" rx="1" fill="var(--color-hold)" />
+    </svg>
+  );
+}
+
 const TONE = {
-  plain: "border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700",
-  go: "bg-emerald-500 text-slate-950 hover:bg-emerald-400",
-  warn: "bg-amber-400 text-slate-950 hover:bg-amber-300",
-  stop: "bg-rose-600 text-white hover:bg-rose-500",
+  plain: "border border-line bg-surface text-ink hover:border-brand",
+  main: "border border-brand bg-brand text-white hover:bg-brand-deep",
+  go: "border border-go bg-go text-white hover:brightness-90",
+  stop: "border border-stop bg-stop text-white hover:brightness-90",
 };
 
 export function Button({
@@ -41,7 +54,7 @@ export function Button({
     <button
       type="button"
       {...rest}
-      className={`rounded-md px-3 py-1.5 text-sm font-semibold transition-colors disabled:opacity-50 ${TONE[tone]} ${className}`}
+      className={`rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-55 ${TONE[tone]} ${className}`}
     >
       {waiting ? "Working…" : children}
     </button>
@@ -53,44 +66,48 @@ export function Panel({
   count,
   note,
   children,
+  className = "",
 }: {
   title: string;
   count?: number;
   note?: string;
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <section className="rounded-lg border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
-      <h2 className="text-base font-semibold text-white">
+    <section className={`rounded-xl bg-surface p-5 ${className}`}>
+      <h2 className="text-lg font-semibold">
         {title}
-        {count ? <span className="ml-2 font-normal text-slate-400">{count}</span> : null}
+        {count ? <span className="ml-2 font-normal text-soft">{count}</span> : null}
       </h2>
-      {note && <p className="mt-0.5 max-w-prose text-sm text-slate-400">{note}</p>}
-      <div className="mt-3">{children}</div>
+      {note && <p className="mt-0.5 max-w-prose text-sm text-soft">{note}</p>}
+      <div className="mt-4">{children}</div>
     </section>
   );
 }
 
 const CHIP = {
-  green: "bg-emerald-500/15 text-emerald-300",
-  amber: "bg-amber-500/15 text-amber-300",
-  red: "bg-rose-500/15 text-rose-300",
-  blue: "bg-sky-500/15 text-sky-300",
-  grey: "bg-slate-700/60 text-slate-300",
+  green: "bg-go-wash text-go",
+  amber: "bg-hold-wash text-hold-ink",
+  red: "bg-stop-wash text-stop",
+  blue: "bg-ask-wash text-ask",
+  grey: "bg-ground text-soft",
 };
 export type ChipTone = keyof typeof CHIP;
 
 export function Chip({ tone, children }: { tone: ChipTone; children: React.ReactNode }) {
   return (
-    <span className={`inline-block whitespace-nowrap rounded px-2 py-0.5 text-xs font-semibold ${CHIP[tone]}`}>
+    <span className={`inline-block whitespace-nowrap rounded-sm px-1.5 py-0.5 text-xs font-medium ${CHIP[tone]}`}>
       {children}
     </span>
   );
 }
 
 export const Empty = ({ children }: { children: React.ReactNode }) => (
-  <p className="max-w-prose text-sm text-slate-400">{children}</p>
+  <p className="max-w-prose text-sm text-soft">{children}</p>
 );
+
+export const field = "rounded-md border border-line bg-surface px-2.5 py-2 text-sm text-ink";
 
 export const time = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -103,6 +120,7 @@ export function targetName(state: AppState, id: string): string {
     { "shop-key": "Shop API key", "web-server": "Website server", "payment-server": "Payment server", "backup-service": "Backup service" }[id] ?? id
   );
 }
+export const firstName = (state: AppState, id: string) => targetName(state, id).split(" ")[0];
 
 export const countryName = (code: string) =>
   ({ BR: "Brazil", UAE: "the UAE" })[code] ?? code;

@@ -18,9 +18,9 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
   return (
     <ul className="space-y-2">
       {questions.map((q) => (
-        <li key={q.id} className="rounded-md bg-slate-950/60 p-3">
-          <p className="font-semibold text-white">Was this really {targetName(state, q.userId).split(" ")[0]}?</p>
-          <p className="mt-1 text-sm text-slate-300">{q.detail}</p>
+        <li key={q.id} className="rounded-md bg-ground/70 p-3">
+          <p className="font-medium">Was this really {targetName(state, q.userId).split(" ")[0]}?</p>
+          <p className="mt-1 text-sm text-ink">{q.detail}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
               tone="go"
@@ -45,20 +45,20 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
       {approvals.map((p) => {
         const needsRehearsal = p.action.action === "isolate_server";
         return (
-          <li key={p.id} className="rounded-md bg-slate-950/60 p-3">
-            <p className="font-semibold text-white">
+          <li key={p.id} className="rounded-md bg-ground/70 p-3">
+            <p className="font-medium">
               {actionLabel(p.action.action)}: {targetName(state, p.action.targetId)}?
             </p>
-            <p className="mt-1 text-sm text-slate-300">{p.action.reason}</p>
-            <p className="mt-1 text-xs text-slate-400">{p.decision.reason}</p>
+            <p className="mt-1 text-sm text-ink">{p.action.reason}</p>
+            <p className="mt-1 text-xs text-soft">{p.decision.reason}</p>
             {p.rehearsal && (
               <dl className="mt-2 grid gap-x-3 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-                <dt className="text-rose-300">Would stop</dt>
-                <dd className="text-slate-200">{p.rehearsal.stops.join(", ")}</dd>
-                <dt className="text-emerald-300">Keeps working</dt>
-                <dd className="text-slate-200">{p.rehearsal.keepsWorking.join(", ")}</dd>
-                <dt className="text-slate-400">People</dt>
-                <dd className="text-slate-200">{p.rehearsal.affectedNow}</dd>
+                <dt className="text-stop">Would stop</dt>
+                <dd className="text-ink">{p.rehearsal.stops.join(", ")}</dd>
+                <dt className="text-go">Keeps working</dt>
+                <dd className="text-ink">{p.rehearsal.keepsWorking.join(", ")}</dd>
+                <dt className="text-soft">People</dt>
+                <dd className="text-ink">{p.rehearsal.affectedNow}</dd>
               </dl>
             )}
             <div className="mt-2 flex flex-wrap gap-2">
@@ -92,9 +92,9 @@ export default function NeedsYou({ state, actions }: { state: AppState; actions:
       })}
 
       {held.map((h) => (
-        <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-slate-950/60 p-3">
-          <p className="text-sm text-slate-200">
-            <strong className="text-white">{h.label}</strong> by {targetName(state, h.userId).split(" ")[0]} is on hold
+        <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-ground/70 p-3">
+          <p className="text-sm text-ink">
+            <strong className="text-ink">{h.label}</strong> by {targetName(state, h.userId).split(" ")[0]} is on hold
           </p>
           <div className="flex gap-2">
             <Button

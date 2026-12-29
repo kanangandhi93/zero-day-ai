@@ -106,6 +106,9 @@ export interface PolicyDecision {
   timeoutMinutes?: number;
   onTimeoutState?: string;
   evaluatedAt: string;
+  /** Which attack run this belongs to, and who suggested it. For the attack picture. */
+  runId?: string;
+  by?: "rules" | "ai";
 }
 
 export type HoldKind =
@@ -341,4 +344,16 @@ export interface PendingApprovalItem {
   status: "pending" | "approved" | "denied" | "expired";
   rehearsal?: RehearsalReport;
   resolvedBy?: string;
+}
+
+/** The latest attack demo, so the attack picture can show what really happened. */
+export interface AttackRun {
+  id: string;
+  kind: string;
+  /** What arrived, in plain words. */
+  headline: string;
+  /** The hidden text, when there is one. */
+  hiddenText?: string;
+  targets: string[];
+  aiDone: boolean;
 }

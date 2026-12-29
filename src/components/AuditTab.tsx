@@ -25,14 +25,14 @@ export default function AuditTab({ state }: { state: AppState }) {
           : "This server has no database, so entries are lost when it restarts. Reset does not clear them. The newest 80 are shown."
       }
     >
-      <ol className="divide-y divide-slate-800">
+      <ol className="divide-y divide-line">
         {state.audit.map((a) => (
           <li key={a.id} className="grid gap-x-3 py-2 text-sm sm:grid-cols-[5rem_4rem_1fr]">
-            <time dateTime={a.timestamp} className="tabular-nums text-slate-400">{time(a.timestamp)}</time>
-            <span className="text-slate-400">{STAGE[a.stage]}</span>
+            <time dateTime={a.timestamp} className="tabular-nums text-soft">{time(a.timestamp)}</time>
+            <span className="text-soft">{STAGE[a.stage]}</span>
             <span className="min-w-0 break-words">
-              <span className="text-slate-100">{a.summary}</span>
-              {a.detail && <span className="block text-slate-400" dir="auto">{a.detail}</span>}
+              <span className="text-ink">{a.summary}</span>
+              {a.detail && <span className="block text-soft" dir="auto">{a.detail}</span>}
             </span>
           </li>
         ))}

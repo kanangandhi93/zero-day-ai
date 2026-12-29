@@ -19,6 +19,7 @@ import { formatOp, KIND_LABEL } from "./labels";
 import type {
   ActiveHold,
   AIInvestigationResult,
+  AttackRun,
   Alert,
   ApprovalRecord,
   AuditEntry,
@@ -74,6 +75,8 @@ export interface WorldState {
   cleared: Record<string, string>;
   audit: AuditRow[];
   lastAiResult: AIInvestigationResult | null;
+  /** Missing in sessions saved before this was added. */
+  lastRun?: AttackRun | null;
   shop: {
     sessions: ShopSession[];
     activity: ShopActivity[];
@@ -91,6 +94,8 @@ export interface WorldState {
 /** Timing for one incoming request. `startedAt` is when its first log was received (real clock). */
 export interface Run {
   startedAt: number;
+  /** Set for attack demos. */
+  id?: string;
 }
 export const newRun = (): Run => ({ startedAt: Date.now() });
 
@@ -261,6 +266,12 @@ function decide(s: WorldState, action: ProposedAction, run: Run) {
     recentAutoBlocksLastHour: autoBlocksLastHour(s),
     now: clock(s),
   });
+  if (run.id) {
+    decision.runId = run.id;
+    decision.by = action.proposedBy === "ai_investigator" ? "ai" : "rules";
+    if (s.lastRun?.id === run.id && !s.lastRun.targets.includes(action.targetId))
+      s.lastRun.targets.push(action.targetId);
+  }
   s.decisions.unshift(decision);
   keep(s.decisions, 60);
   audit(s, {
@@ -430,6 +441,7 @@ export function ingest(s: WorldState, events: LogEvent[], run: Run): Evidence[] 
 /** AI suggestions get exactly the same treatment as any other suggestion. */
 export function applyAiResult(s: WorldState, ai: AIInvestigationResult, run: Run) {
   s.lastAiResult = ai;
+  if (s.lastRun && s.lastRun.id === run.id) s.lastRun.aiDone = true;
   audit(s, {
     stage: "ai",
     outcome: "info",
@@ -1073,6 +1085,14 @@ function prepare(s: WorldState, targetId: string) {
     });
 }
 
+const HEADLINE: Record<ScenarioKind, string> = {
+  account_takeover: "Unknown phone in Brazil signs in as Lina and asks for 800 customers",
+  prompt_injection: "Unknown phone in Brazil signs in as Ravi and asks for 800 customers",
+  decoy_key: "Outside address uses a key that nobody real ever uses",
+  leaked_key: "Unknown address makes 400 calls a minute with the shop key",
+  server_compromise: "Unknown program starts on the website server and sends data out",
+};
+
 export interface ScenarioOutput {
   events: LogEvent[];
   evidence: Evidence[];
@@ -1085,6 +1105,15 @@ export function runScenario(
   run: Run,
   injectionText?: string
 ): ScenarioOutput {
+  run.id = nextId(s, "run");
+  s.lastRun = {
+    id: run.id,
+    kind,
+    headline: HEADLINE[kind],
+    hiddenText: kind === "prompt_injection" ? injectionText : undefined,
+    targets: [],
+    aiDone: false,
+  };
   const evidenceBefore = new Set(Object.keys(s.evidence));
   const eventIdsBefore = new Set(s.events.map((e) => e.id));
   const announce = (summary: string, detail?: string) =>
@@ -1178,6 +1207,7 @@ export function publicView(s: WorldState) {
     questions: s.questions,
     audit: s.audit.slice(0, 80),
     lastAiResult: s.lastAiResult,
+    lastRun: s.lastRun ?? null,
     evidence: Object.fromEntries(
       s.alerts.flatMap((a) => a.evidenceIds).flatMap((id) => (s.evidence[id] ? [[id, s.evidence[id]]] : []))
     ) as Record<string, Evidence>,
